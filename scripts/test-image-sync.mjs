@@ -43,6 +43,7 @@ function sandbox() {
     idbPut: (key, value) => idbWrites.push({ key, value }),
     logAudit: entry => audits.push(entry),
     getPhoneCache: () => ({}), getPhone: () => '',
+    getSyncBaseMap: () => ({}), rememberServerBaseline: () => {},
     enrichRecordForServer: rec => rec, acknowledgeChanges: () => ({ remaining: [], blockedFields: [] }), updateSyncBadge: () => {},
     applyRole: () => {}, logIncomingChanges: () => {}, mergeServerData: () => [],
     save: () => assert.fail('Image test must not save record data'),
@@ -60,7 +61,8 @@ function sandbox() {
   });
   const names = ['getImg', 'imgFileId', 'driveImgUrl', 'setImg', 'delImg', 'rememberImgFid',
     'getPendImg', 'setPendImg', 'addPendImg', 'getPendDel', 'setPendDel', 'addPendDel',
-    'snapshotImgOp', 'isCurrentImgOp', 'acknowledgeImgOp', 'fetchServerImages', 'syncNowCore'];
+    'snapshotImgOp', 'isCurrentImgOp', 'acknowledgeImgOp', 'fetchServerImages', 'syncNowCore',
+    'fetchWithTimeout', 'rememberCloudRev'];
   const tokens = source.match(/^const IMG_OP_TOKENS = .*$/m);
   assert.ok(tokens, 'Missing image operation tokens');
   vm.runInContext(tokens[0] + '\n' + names.map(functionSource).join('\n'), c);

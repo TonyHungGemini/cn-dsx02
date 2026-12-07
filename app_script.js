@@ -1,5 +1,15 @@
 /* ===== Tra cứu Công nhân ĐSX02 - Phiên bản nâng cấp Thống kê & Quản lý Phòng ở, Số điện thoại ===== */
 const LS_KEY = "csdl_cn_dsx02_v1";
+
+// "Vùng đệm đã xoá": hồ sơ không còn dòng nào trên Sheet nhưng dữ liệu vẫn được giữ ở đây
+// để gọi lại khi cần. Luôn ẩn khỏi danh sách và tổng số, trừ khi Sheet có lại đúng id này.
+var BASE_ARCHIVE = [{"cmnd":"080086155","ten_that":"MAI MUP","ten_ho_so":"SIN SAMPHON","ngay_sinh":"15/07/2005","tuoi":"20","noi_sinh":"","gioi_tinh":"F","loai":"Lao động","to":"Tổ 3","khu_vuc":"KV3","phan_cay":"26-KV3","quan_he":"Vợ","phong_o":"J7","so_bao_hiem":"1940724-3665213-ប","chi_tiet_noi_o":"Kouk Ompil - Lveng Roesey - Chika Ranh - Siem Reap","dia_chi":"Siem Reap","ghi_chu":"LV","chu_phong":false,"deleted":true,"id":80086155,"so_dt":"","sdt":"","danh_gia_ky_nang":3,"danh_gia_dao_duc":3},{"cmnd":"080032299","ten_that":"PHANN TAU","ten_ho_so":"TEA SIM","ngay_sinh":"14/12/1965","tuoi":"60","noi_sinh":"","gioi_tinh":"M","loai":"Lao động","to":"Tổ 3","khu_vuc":"KV3","phan_cay":"06-KV3","quan_he":"","phong_o":"M7","so_bao_hiem":"TMP-198130","chi_tiet_noi_o":"Ban Na Ong - Sre Sambor - Siem Pang - Stung Treng","dia_chi":"Stung Treng","ghi_chu":"LV","chu_phong":false,"deleted":true,"id":80032299,"so_dt":"","sdt":"","danh_gia_ky_nang":3,"danh_gia_dao_duc":3},{"cmnd":"20064120","ten_that":"SIM SEYHA","ten_ho_so":"SIM SEYHA","ngay_sinh":"06/08/1993","tuoi":"32","noi_sinh":"","gioi_tinh":"M","loai":"Lao động","to":"Tổ 5","khu_vuc":"KV5","phan_cay":"33-KV5","quan_he":"Chồng","phong_o":"C5","so_bao_hiem":"","chi_tiet_noi_o":"Borkhamar - Srok Khimis - Takeo","dia_chi":"Takeo","ghi_chu":"LV","chu_phong":false,"deleted":true,"id":20064120,"so_dt":"","sdt":"","danh_gia_ky_nang":3,"danh_gia_dao_duc":3},{"cmnd":"200147003","ten_that":"LO SOKHCHEA","ten_ho_so":"LO SOKHCHEA","ngay_sinh":"06/01/1994","tuoi":"32","noi_sinh":"","gioi_tinh":"F","loai":"Lao động","to":"Tổ 5","khu_vuc":"KV5","phan_cay":"34-KV5","quan_he":"Vợ","phong_o":"C5","so_bao_hiem":"","chi_tiet_noi_o":"Smak Krosar - Srok Sna - Mondol Kiri","dia_chi":"Mondol Kiri","ghi_chu":"LV","chu_phong":false,"deleted":true,"id":200147003,"so_dt":"","sdt":"","danh_gia_ky_nang":3,"danh_gia_dao_duc":3},{"cmnd":"","ten_that":"SIN SUSODAY","ten_ho_so":"false","ngay_sinh":"20/05/2018","tuoi":"8","noi_sinh":"","gioi_tinh":"F","loai":"Gia thuộc","to":"Tổ 5","khu_vuc":"KV5","phan_cay":"","quan_he":"Con","phong_o":"C5","so_bao_hiem":"","chi_tiet_noi_o":"Smak Krosar - Srok Sna - Mondol Kiri","dia_chi":"Mondol Kiri","ghi_chu":"GT","chu_phong":false,"deleted":true,"id":312,"so_dt":"","sdt":""},{"cmnd":"","ten_that":"SIN TOLA","ten_ho_so":"false","ngay_sinh":"02/10/2020","tuoi":"5","noi_sinh":"","gioi_tinh":"M","loai":"Gia thuộc","to":"Tổ 5","khu_vuc":"KV5","phan_cay":"","quan_he":"Con","phong_o":"C5","so_bao_hiem":"","chi_tiet_noi_o":"Smak Krosar - Srok Sna - Mondol Kiri","dia_chi":"Mondol Kiri","ghi_chu":"GT","chu_phong":false,"deleted":true,"id":313,"so_dt":"","sdt":""},{"cmnd":"151062632","ten_that":"XINUON SAMKHUON","ten_ho_so":"VAI SOPHEAP","ngay_sinh":"07/06/2008","tuoi":"18","noi_sinh":"","gioi_tinh":"","loai":"Lao động","to":"Tổ 5","khu_vuc":"KV5","phan_cay":"23-KV5","quan_he":"Bạn","phong_o":"M1","so_bao_hiem":"","chi_tiet_noi_o":"Yutros - Svay Krau - Tboung Khmum","dia_chi":"Tboung Khmum","ghi_chu":"LV","chu_phong":false,"deleted":true,"id":151062632,"so_dt":"","sdt":"","danh_gia_ky_nang":3,"danh_gia_dao_duc":3},{"cmnd":"150530458","ten_that":"MON PHEAN","ten_ho_so":"MON PHEAN","ngay_sinh":"20/11/2015","tuoi":"10","noi_sinh":"","gioi_tinh":"M","loai":"Lao động","to":"Tổ 6","khu_vuc":"KV6","phan_cay":"18-KV6","quan_he":"Bạn","phong_o":"K7","so_bao_hiem":"1961217-1065788-ស","chi_tiet_noi_o":"Popok - Popok - Stung - Kampong Thom","dia_chi":"Kampong Thom","ghi_chu":"LV","chu_phong":false,"deleted":true,"id":150530458,"so_dt":"","sdt":"","danh_gia_ky_nang":3,"danh_gia_dao_duc":3}];
+var ARCHIVED_IDS = {};
+for (var _ai = 0; _ai < BASE_ARCHIVE.length; _ai++) {
+  if (BASE_ARCHIVE[_ai] && BASE_ARCHIVE[_ai].id != null) ARCHIVED_IDS[String(BASE_ARCHIVE[_ai].id)] = true;
+}
+function isArchivedId(id){ return id != null && id !== "" && ARCHIVED_IDS[String(id)] === true; }
+
 const FIELDS = [
   ["cmnd","CMND / CCCD","input"],
   ["ten_that","Họ và tên (tên thật)","input"],
@@ -363,6 +373,7 @@ let _khmerWarnAt = 0;
 document.addEventListener("input", (e) => {
   const el = e.target;
   if(!el || (el.tagName !== "INPUT" && el.tagName !== "TEXTAREA")) return;
+  if(el.hasAttribute && el.hasAttribute("data-allow-khmer")) return;
   if(!el.value || !KHMER_TEST_RE.test(el.value)) return;
   el.value = el.value.replace(KHMER_INPUT_RE, "");
   el.classList.remove("field-pulse-red"); void el.offsetWidth; el.classList.add("field-pulse-red");
@@ -958,7 +969,7 @@ function load(){
           }
           return p;
         });
-        return dedupeDataset(mapped);
+        return dedupeDataset(mapped).filter(p => !isArchivedId(p.id));
       }
     }
   }catch(e){
@@ -976,7 +987,7 @@ function load(){
       savePhoneToCache(p, ph);
     }
     return p;
-  }));
+  }).filter(p => !isArchivedId(p.id)));
 }
 
 function save(){
@@ -3985,6 +3996,10 @@ function openEdit(id, prefillRoom, backRoom) {
     if (k === "cmnd") {
       return '<div class="fld"><label>' + lbl + (isValidCmnd(cur.cmnd) ? (' ' + verifiedBadgeHtml(cur)) : '') + '</label><input data-k="' + k + '" value="' + v + '" placeholder="' + t("Nhập số CMND / CCCD hoặc quét từ ảnh") + '"></div>';
     }
+    if (k === "so_bao_hiem") {
+      // Số bảo hiểm Campuchia có thể có ký tự Khmer ở cuối: cho phép nhập
+      return '<div class="fld"><label>' + lbl + '</label><input data-k="' + k + '" value="' + v + '" data-allow-khmer="1"></div>';
+    }
     return '<div class="fld"><label>' + lbl + '</label><input data-k="' + k + '" value="' + v + '"></div>';
   };
   
@@ -6669,6 +6684,15 @@ function clearImgCache(){
 
 let RESOLVED_ACTIONS = { sync: "pull", pull: "pull", push: "push", uploadImage: "uploadImage", deleteImage: "deleteImage" };
 
+// Mạng di động chuyển vùng có thể treo fetch vô hạn; thiếu timeout thì một lần treo
+// làm _syncInFlight kẹt luôn, máy không bao giờ đồng bộ tiếp cho tới khi tải lại trang.
+function fetchWithTimeout(url, options, ms){
+  if(typeof AbortController === "undefined") return fetch(url, options);
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), ms || 30000);
+  return fetch(url, Object.assign({}, options, { signal: ctrl.signal })).finally(() => clearTimeout(timer));
+}
+
 async function rawApiCall(url, payload, method = "POST"){
   const cleanUrl = (url || "").trim();
   const httpMethod = method.toUpperCase();
@@ -6683,7 +6707,7 @@ async function rawApiCall(url, payload, method = "POST"){
     if(httpMethod !== "GET" && httpMethod !== "HEAD"){
       fetchOptions.body = JSON.stringify(payload || {});
     }
-    const res = await fetch(cleanUrl, fetchOptions);
+    const res = await fetchWithTimeout(cleanUrl, fetchOptions, 45000);
     if(res.ok){
       const text = await res.text();
       try {
@@ -6700,11 +6724,11 @@ async function rawApiCall(url, payload, method = "POST"){
 
   // 2. Server proxy fallback
   try {
-    const proxyRes = await fetch("/api/sync-gas", {
+    const proxyRes = await fetchWithTimeout("/api/sync-gas", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ url: cleanUrl, payload: payload, method: httpMethod })
-    });
+    }, 15000);
     if(proxyRes.ok){
       const data = await proxyRes.json();
       return data;
@@ -6945,8 +6969,16 @@ function updateSyncBadge(){
       if(total > 0){
         b.style.display = "";
         b.textContent = "☁️ +" + total;
+        b.title = "";
+      } else if(_lastSyncErr){
+        b.style.display = "";
+        b.textContent = "⚠️";
+        b.title = "Chưa đồng bộ được (" + _lastSyncErr + "). Bấm để thử lại.";
+        b.style.cursor = "pointer";
+        b.onclick = () => { _syncFailCount = 0; syncNow(false); };
       } else {
         b.style.display = "none";
+        b.title = "";
       }
     }
   }catch(e){}
@@ -7100,6 +7132,7 @@ function normServerRec(o){
 
 function mergeServerData(serverList, queuedList){
   const merged = [];
+  const liveSrvIds = new Set();
   const matchedLocalIds = new Set();
   const deletedIds = new Set(); // hồ sơ đã bị xoá trên máy khác
   const queueArr = Array.isArray(queuedList) ? queuedList : [];
@@ -7120,6 +7153,7 @@ function mergeServerData(serverList, queuedList){
       if(existing) deletedIds.add(String(existing.id));
       return;
     }
+    if(!srec.deleted) liveSrvIds.add(String(srec.id));
     if(existing) matchedLocalIds.add(String(existing.id));
     if(queued){
       merged.push({ ...normServerRec(queued), ...queued, _edited: true });
@@ -7170,7 +7204,60 @@ function mergeServerData(serverList, queuedList){
     merged.push({ ...normServerRec(p), ...p, _edited: true });
   });
 
-  return dedupeDataset(merged);
+  return dedupeDataset(merged).filter(r => !isArchivedId(r.id) || liveSrvIds.has(String(r.id)));
+}
+
+/* ---- Trộn theo từng trường: chỉ gửi trường thực sự đổi so với lần đồng bộ gần nhất ---- */
+const SYNC_BASE_KEY = "cn_base_dsx02_v1";
+const SYNC_BASE_FIELDS = ['cmnd','ten_that','ten_ho_so','ngay_sinh','tuoi','gioi_tinh','loai',
+  'chu_phong','to','khu_vuc','phan_cay','quan_he','phong_o','so_bao_hiem','chi_tiet_noi_o',
+  'dia_chi','ghi_chu','noi_sinh','so_dt','nhom_mau','danh_gia_ky_nang','danh_gia_dao_duc',
+  'ghi_chu_ky_luat','ngay_ky_luat','hinh_thuc_ky_luat','trang_thai_ky_luat','nguoi_lap_bien_ban'];
+let _syncBaseMap = null;
+function getSyncBaseMap(){
+  if(_syncBaseMap) return _syncBaseMap;
+  try{
+    const v = JSON.parse(localStorage.getItem(SYNC_BASE_KEY) || "{}");
+    _syncBaseMap = (v && typeof v === "object" && !Array.isArray(v)) ? v : {};
+  }catch(e){ _syncBaseMap = {}; }
+  return _syncBaseMap;
+}
+function rememberServerBaseline(serverList){
+  if(!Array.isArray(serverList) || !serverList.length) return;
+  try{
+    const map = getSyncBaseMap();
+    let dirty = false;
+    latestServerRows(serverList).forEach(raw => {
+      if(!raw || typeof raw !== "object") return;
+      const n = normServerRec(raw);
+      const id = n.id != null ? String(n.id) : "";
+      if(!id || id === "undefined") return;
+      if(n.deleted){
+        if(map[id]){ delete map[id]; dirty = true; }
+        return;
+      }
+      const snap = {};
+      for(const f of SYNC_BASE_FIELDS){
+        snap[f] = (f === "chu_phong") ? !!n[f] : String(n[f] == null ? "" : n[f]);
+      }
+      if(JSON.stringify(map[id]) !== JSON.stringify(snap)){ map[id] = snap; dirty = true; }
+    });
+    if(dirty) localStorage.setItem(SYNC_BASE_KEY, JSON.stringify(map));
+  }catch(e){}
+}
+function buildPushRecord(rec, baseSnap){
+  if(!baseSnap) return enrichRecordForServer(rec);
+  const out = { id: rec.id };
+  for(const f of SYNC_BASE_FIELDS){
+    if(!(f in baseSnap)) continue; // baseline cũ thiếu trường mới: bỏ qua để không ghi đè nhầm
+    const isBool = (f === "chu_phong");
+    const nv = isBool ? !!rec[f] : (rec[f] == null ? "" : rec[f]);
+    const bv = baseSnap[f];
+    if(f === "so_dt" && cleanPhone(nv) === cleanPhone(bv == null ? "" : bv)) continue;
+    if(String(nv).trim() === String(bv == null ? "" : bv).trim()) continue;
+    out[f] = nv;
+  }
+  return out;
 }
 
 async function fetchServerImages(imgs, deleted){
@@ -7253,15 +7340,60 @@ async function fetchServerImages(imgs, deleted){
 
 let _lastCloudSig = null; // dấu vân tay dữ liệu pull gần nhất, tránh merge/render lại mỗi 4 giây
 let _lastCloudRev = null; // số bản sửa trên máy chủ, hỏi nhanh trước khi tải toàn bộ
+try {
+  const savedRev = localStorage.getItem("cn_rev_v1");
+  if(savedRev != null && savedRev !== "") _lastCloudRev = JSON.parse(savedRev);
+} catch(e){}
+function rememberCloudRev(rev){
+  if(rev == null) return;
+  _lastCloudRev = rev;
+  try { localStorage.setItem("cn_rev_v1", JSON.stringify(rev)); } catch(e){}
+}
 let _syncInFlight = false;
 let _syncQueued = false;
 let _syncQueuedForce = false;
+var _lastSyncErr = null;      // lỗi đồng bộ gần nhất (null = lần cuối thành công)
+var _syncErrDetail = null;
+var _syncFailCount = 0;
+var _syncRetryTimer = null;
+var _lastSyncAttempt = 0;
+function markSyncResult(ok, err){
+  if(ok){
+    _syncFailCount = 0;
+    _lastSyncErr = null;
+    if(_syncRetryTimer){ clearTimeout(_syncRetryTimer); _syncRetryTimer = null; }
+  } else {
+    _lastSyncErr = err || "network";
+    _syncFailCount++;
+  }
+  try { updateSyncBadge(); } catch(e){}
+  if(!ok && _lastSyncErr !== "unauthorized") scheduleSyncRetry();
+}
+function scheduleSyncRetry(){
+  if(_syncRetryTimer || _syncFailCount > 4) return;
+  const delay = Math.min(120000, 10000 * Math.pow(2, Math.max(0, _syncFailCount - 1)));
+  _syncRetryTimer = setTimeout(() => {
+    _syncRetryTimer = null;
+    if(!document.hidden) syncNow(true);
+  }, delay);
+}
+// Gom các yêu cầu dồn dập (mở app + focus + hiện tab xảy ra cùng lúc) thành một vòng.
+function requestSync(silent){
+  const now = Date.now();
+  if(now - _lastSyncAttempt < 15000) return;
+  _lastSyncAttempt = now;
+  syncNow(silent);
+}
 // Chỉ chạy 1 vòng đồng bộ tại một thời điểm: pull ~vài giây, nếu chồng nhau sẽ ghi đè dữ liệu cũ lên dữ liệu mới
 async function syncNow(silent, force){
   if(_syncInFlight){ _syncQueued = true; _syncQueuedForce = _syncQueuedForce || !!force; return; }
   _syncInFlight = true;
+  _lastSyncAttempt = Date.now();
   try{
-    await syncNowCore(silent, force || !silent);
+    const ok = await syncNowCore(silent, force || !silent);
+    markSyncResult(ok !== false, ok === false ? (_syncErrDetail || "cloud") : null);
+  } catch(e){
+    markSyncResult(false, e && e.message ? e.message : "network");
   } finally {
     _syncInFlight = false;
     if(_syncQueued){
@@ -7273,7 +7405,7 @@ async function syncNow(silent, force){
 }
 async function syncNowCore(silent, force){
   if(!silent) toast(t("Đang đồng bộ dữ liệu…"));
-  if (API_OK === false && (!CFG.url || !CFG.key)) return;
+  if (API_OK === false && (!CFG.url || !CFG.key)) return true;
 
   // 1. STEP 1: ALWAYS perform full bidirectional 2-way sync with server.js
   // Pushes all local phones, queued changes, modified records, and config.
@@ -7290,7 +7422,7 @@ async function syncNowCore(silent, force){
       Object.assign(mapToSend, window.__IMG_MAP);
     }
 
-    const srvRes = (API_OK === false) ? null : await fetch("/api/sync-data", {
+    const srvRes = (API_OK === false) ? null : await fetchWithTimeout("/api/sync-data", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -7300,7 +7432,7 @@ async function syncNowCore(silent, force){
         config: CFG,
         images: mapToSend
       })
-    });
+    }, 15000);
 
     // Also push any local IMG_OVR portraits directly to server so all employee iPhones see them immediately
     if (API_OK !== false) {
@@ -7355,6 +7487,7 @@ async function syncNowCore(silent, force){
         // Merge master records from server
         if(Array.isArray(srvData.data) && srvData.data.length > 0){
           logIncomingChanges(srvData.data);
+          rememberServerBaseline(srvData.data);
           DATA = mergeServerData(srvData.data, q);
           save();
           initFilterOptions();
@@ -7383,7 +7516,7 @@ async function syncNowCore(silent, force){
         openSettings("sync");
       }
     }
-    return;
+    return true;
   }
 
   // 3. STEP 3: Proceed with Google Apps Script cloud sync (Images & Sheet rows)
@@ -7395,7 +7528,7 @@ async function syncNowCore(silent, force){
     if(!force && !hasLocalWork && _lastCloudRev != null){
       try{
         const rv = await api("rev", {});
-        if(rv && rv.ok && rv.rev === _lastCloudRev) return;
+        if(rv && rv.ok && rv.rev === _lastCloudRev && Object.keys(getSyncBaseMap()).length > 0) return true;
       }catch(e){}
     }
 
@@ -7418,7 +7551,8 @@ async function syncNowCore(silent, force){
               toast(t("Mã bảo mật (Key) Google Sheet không đúng. Vui lòng kiểm tra lại trong ⚙️ Cài đặt."));
               openSettings("sync");
             }
-            return;
+            _syncErrDetail = "unauthorized";
+            return false;
           }
         }
       }catch(e){} // Lỗi không xác nhận: giữ nguyên thao tác trong queue hiện tại.
@@ -7436,7 +7570,8 @@ async function syncNowCore(silent, force){
               toast(t("Mã bảo mật (Key) Google Sheet không đúng. Vui lòng kiểm tra lại trong ⚙️ Cài đặt."));
               openSettings("sync");
             }
-            return;
+            _syncErrDetail = "unauthorized";
+            return false;
           }
         } else if(acknowledgeImgOp(op, true)) {
           // Chỉ dọn fid khi yêu cầu xóa này vẫn là thao tác mới nhất của ảnh.
@@ -7451,13 +7586,14 @@ async function syncNowCore(silent, force){
 
     const q = JSON.parse(localStorage.getItem("cn_queue_v1") || "[]");
     const enrichedQ = q.map(enrichRecordForServer);
+    const baseAtPush = getSyncBaseMap();
 
     // Push local changes to Google Apps Script if there are any pending edits
     let pushRes = null;
-    if(enrichedQ.length > 0){
+    if(q.length > 0){
       try {
         pushRes = await api("push", {
-          changes: enrichedQ.map(r => ({ rec: r, deleted: r.deleted === true })),
+          changes: q.map(r => ({ rec: buildPushRecord(r, baseAtPush[String(r.id)]), deleted: r.deleted === true })),
           records: enrichedQ
         });
       } catch(pushErr){
@@ -7474,22 +7610,24 @@ async function syncNowCore(silent, force){
     }
 
     if(!res.ok){
+      const errMsg = res.msg || res.err || res.error || "Lỗi đồng bộ Google Sheet";
+      _syncErrDetail = errMsg;
       if(res.error === "unauthorized" || res.msg === "Sai khoá truy cập." || res.err === "unauthorized"){
         if(!silent){
           toast(t("✓ Đã đồng bộ máy chủ, nhưng Key Google Sheet chưa đúng."));
           openSettings("sync");
         }
       } else {
-        const errMsg = res.msg || res.err || res.error || "Lỗi đồng bộ Google Sheet";
         if(!silent) toast(t("✓ Đã đồng bộ máy chủ. Google Sheet: ") + errMsg);
       }
-      return;
+      return false;
     }
 
     ROLE = res.role || "vip";
     applyRole();
     const incomingData = res.data || res.rows || res.records;
     if(!Array.isArray(incomingData)) throw new Error("Máy chủ chưa trả về danh sách hồ sơ hợp lệ.");
+    rememberServerBaseline(incomingData);
     const ack = acknowledgeChanges(q, pushRes);
     const remaining = ack.remaining;
     if(ack.blockedFields.length){
@@ -7528,15 +7666,18 @@ async function syncNowCore(silent, force){
       }
     }
     if(res.images) await fetchServerImages(res.images, res.deletedImages || res.deleted);
-    if(res.rev != null) _lastCloudRev = res.rev;
+    rememberCloudRev(res.rev);
     if(remaining.length){
       if(!silent) toast("Còn " + remaining.length + " hồ sơ chưa được máy chủ xác nhận. Thay đổi vẫn được giữ trên máy này.");
-      return;
+      return true;
     }
     if(!silent) addLog("Đồng bộ đám mây", `Thành công (${incomingData.length} hồ sơ)`);
     if(!silent) toast(t("Đồng bộ đám mây thành công ✓"));
+    return true;
   }catch(e){
+    _syncErrDetail = e && e.message ? e.message : "network";
     if(!silent) toast(t("✓ Đã đồng bộ máy chủ nội bộ. Google Sheet: ") + e.message);
+    return false;
   }
 }
 
@@ -7559,10 +7700,11 @@ async function connect(silent = false){
       ROLE = r.role || (isKeyAdmin(CFG.key, CFG.user) ? "admin" : (ROLE || "vip"));
       try { localStorage.setItem("cn_role_v1", ROLE); } catch(e){}
       applyRole();
-      if(r.rev != null) _lastCloudRev = r.rev;
+      rememberCloudRev(r.rev);
       const rData = (r && (r.data || r.rows || r.records)) || [];
       if(Array.isArray(rData) && rData.length > 0){
         logIncomingChanges(rData);
+        rememberServerBaseline(rData);
         DATA = mergeServerData(rData, JSON.parse(localStorage.getItem("cn_queue_v1") || "[]"));
         save();
         initFilterOptions();
@@ -8283,11 +8425,15 @@ document.addEventListener("DOMContentLoaded", () => {
 // Auto-sync across devices whenever user focuses window or returns to the tab
 document.addEventListener("visibilitychange", () => {
   if(document.visibilityState === "visible"){
-    syncNow(true);
+    requestSync(true);
   }
 });
 window.addEventListener("focus", () => {
-  syncNow(true);
+  requestSync(true);
+});
+window.addEventListener("online", () => {
+  _syncFailCount = 0;
+  requestSync(true);
 });
 // Mỗi 60 giây hỏi nhanh số bản sửa: chỉ pull toàn bộ khi máy khác có thay đổi
 // (Google Apps Script giới hạn thời gian chạy/ngày, gọi liên tục sẽ bị chặn đồng bộ)

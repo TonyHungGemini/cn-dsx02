@@ -7,6 +7,8 @@ const source = readFileSync(new URL('../app_script.js', import.meta.url), 'utf8'
 function functionSource(name) {
   const match = new RegExp(`(?:async )?function ${name}\\(`).exec(source);
   assert.ok(match, `Missing function ${name}`);
+  const lineEnd = source.indexOf('\n', match.index);
+  if (source.slice(match.index, lineEnd).trimEnd().endsWith('}')) return source.slice(match.index, lineEnd);
   const end = source.indexOf('\n}', match.index);
   return source.slice(match.index, end + 2);
 }
@@ -18,7 +20,7 @@ function sandbox() {
     console, crypto, state: { to: '' },
     findDuplicatePerson: () => null,
     DATA: [], CFG: { url: 'mock', key: 'mock', user: 'TEST' }, ROLE: 'guest', API_OK: false,
-    _lastCloudSig: null, _lastCloudRev: null,
+    _lastCloudSig: null, _lastCloudRev: null, ARCHIVED_IDS: {}, _lastSyncErr: null,
     AUDIT_BASE_KEY: 'audit-base', AUDIT_OWN_KEY: 'audit-own',
     localStorage: {
       getItem: key => storage.get(key) ?? null,
@@ -32,6 +34,7 @@ function sandbox() {
     document: { getElementById: () => null }, window: {}, IMG_OVR: {},
     fetch: () => Promise.reject(new Error('Unexpected network call in test')),
     fetchServerImages: async () => {},
+    snapshotImgOp: () => assert.fail('Record sync test must not process image operations'),
     toast: () => {}, t: value => value, addLog: () => {},
     logAudit: entry => logs.push(entry), auditDescribeWorker: () => '',
     auditUserName: () => 'TEST', auditMarkOwn: () => {},
@@ -50,9 +53,11 @@ function sandbox() {
     'mergeServerData', 'safeSetStorage', 'enrichRecordForServer', 'acknowledgeChanges',
     'updateSyncBadge', 'getPendImg', 'setPendImg', 'getPendDel', 'setPendDel',
     'auditFieldVal', 'auditSnap', 'auditHash', 'auditDiffParts', 'auditDiffText',
-    'auditLoadMap', 'auditSaveMap', 'auditMeaningfulServerRec', 'logIncomingChanges', 'syncNowCore'];
+    'auditLoadMap', 'auditSaveMap', 'auditMeaningfulServerRec', 'logIncomingChanges', 'syncNowCore',
+    'isArchivedId', 'fetchWithTimeout', 'getSyncBaseMap', 'rememberServerBaseline', 'buildPushRecord', 'rememberCloudRev'];
   const fields = source.slice(source.indexOf('const AUDIT_FIELDS = ['), source.indexOf('\n];', source.indexOf('const AUDIT_FIELDS = [')) + 3);
-  vm.runInContext('var REQUIRE_COMPLETE_INFO = false;\n' + fields + '\n' + names.map(functionSource).join('\n'), context);
+  const baseline = source.slice(source.indexOf('const SYNC_BASE_KEY ='), source.indexOf('function getSyncBaseMap('));
+  vm.runInContext('var REQUIRE_COMPLETE_INFO = false;\n' + fields + '\n' + baseline + '\n' + names.map(functionSource).join('\n'), context);
   const setQueue = rows => storage.set('cn_queue_v1', JSON.stringify(rows));
   const queue = () => JSON.parse(storage.get('cn_queue_v1') || '[]');
   return { context, setQueue, queue, logs };
@@ -656,7 +661,7 @@ test('edit made while push is pending remains visible and queued', async () => {
     }
     return { ok: true, rev: 1, rows: [old], images: {} };
   };
-  await c.syncNowCore(true, true);
+  assert.equal(await c.syncNowCore(true, true), true, c._syncErrDetail);
   assert.equal(queue()[0].phong_o, 'E7');
   assert.equal(c.DATA[0].phong_o, 'E7');
 });
@@ -676,7 +681,7 @@ test('edit arriving during an empty-queue pull is preserved', async () => {
     setQueue([latest]); c.DATA = [{ ...latest }];
     return { ok: true, rev: 1, rows: [old], images: {} };
   };
-  await c.syncNowCore(true, true);
+  assert.equal(await c.syncNowCore(true, true), true, c._syncErrDetail);
   assert.equal(queue().length, 1);
   assert.equal(c.DATA[0].to, 'Tổ 5');
 });
