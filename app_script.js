@@ -2266,12 +2266,134 @@ function isMuon(p){
 }
 
 /* ===== Filter Data ===== */
-function filtered(){
-  const qRaw = state.q.trim();
-  const q = noAccent(qRaw);
-  const qDigits = cleanPhone(qRaw);
+function roomSearchCode(value){
+  const match = noAccent(value).trim().match(/^(?:(?:phong|room)\s*)?([a-z])[\s._-]*(\d+)(?:\s+quan)?$/);
+  return match ? match[1] + String(Number(match[2])) : "";
+}
 
-  return DATA.filter(p => {
+function treeSearchParts(value, fallbackZone = ""){
+  const text = noAccent(value).split(/[([]/, 1)[0].trim();
+  if(!text) return null;
+  const zones = [...text.matchAll(/(?:kv|khu\s*vuc)\s*[-_:]?\s*(\d+)/g)];
+  if(zones.length > 1) return null;
+  const fallback = noAccent(fallbackZone).trim().match(/^(?:(?:kv|khu\s*vuc)[\s-]*)?(\d+)$/);
+  const zone = zones.length ? String(Number(zones[0][1])) : fallback ? String(Number(fallback[1])) : "";
+  if(!zone || zone === "0") return null;
+  const body = (zones.length ? text.replace(zones[0][0], "") : text)
+    .replace(/\b(?:phan(?:\s*cay)?|p)\s*(?=\d)/g, "")
+    .replace(/^[\s,._/-]+|[\s,._/-]+$/g, "");
+  if(!body) return zones.length ? { zone, sections: [] } : null;
+  if(!/^\d+\s*[a-d]*(?:[\s,._/-]+\d+\s*[a-d]*)*$/.test(body)) return null;
+  const sections = [...new Set((body.match(/\d+/g) || []).map(n => String(Number(n))))];
+  return sections.includes("0") ? null : { zone, sections };
+}
+
+function createSearchQuery(raw){
+  const text = noAccent(raw).trim().replace(/\s+/g, " ");
+  const compact = text.replace(/[^\p{L}\p{N}]/gu, "");
+  const room = roomSearchCode(text);
+  const tree = treeSearchParts(text);
+  const blood = text.match(/^(?:nhom mau\s*)?((?:ab|a|b|o)[+-])$/);
+  const digits = /^[\d\s()+.\/-]+$/.test(text) ? text.replace(/\D/g, "") : "";
+  const words = text.split(" ").filter(Boolean);
+  const tokens = !room && !tree && !blood && !digits && words.length > 1 ? words.map(createSearchQuery) : [];
+  return { text, compact, room, tree, blood: blood ? blood[1] : "", digits, tokens };
+}
+
+function isNearSearchWord(a, b){
+  const limit = a.length >= 6 ? 2 : 1;
+  if(a.length < 3 || Math.abs(a.length - b.length) > limit) return false;
+  let previous = Array.from({ length: b.length + 1 }, (_, i) => i);
+  let earlier = previous;
+  for(let i = 1; i <= a.length; i++){
+    const row = [i];
+    for(let j = 1; j <= b.length; j++){
+      row[j] = Math.min(previous[j] + 1, row[j - 1] + 1, previous[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if(i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]){
+        row[j] = Math.min(row[j], earlier[j - 2] + 1);
+      }
+    }
+    earlier = previous;
+    previous = row;
+  }
+  return previous[b.length] <= limit;
+}
+
+function workerSearchScore(p, query){
+  if(p.deleted) return 0;
+  if(!query.text) return 1;
+  if(query.room){
+    const room = roomSearchCode(p.phong_o);
+    return room === query.room ? 1300 : room.startsWith(query.room) ? 700 : 0;
+  }
+  const tree = treeSearchParts(p.phan_cay, p.khu_vuc);
+  if(query.tree){
+    const region = noAccent(p.khu_vuc).trim().match(/^(?:(?:kv|khu\s*vuc)[\s-]*)?(\d+)$/);
+    if(!query.tree.sections.length){
+      return (tree && tree.zone === query.tree.zone) || (region && String(Number(region[1])) === query.tree.zone) ? 1200 : 0;
+    }
+    return tree && tree.zone === query.tree.zone && query.tree.sections.every(n => tree.sections.includes(n))
+      ? 1200 + (tree.sections.length === query.tree.sections.length ? 20 : 0) : 0;
+  }
+  const phone = getPhone(p);
+  const blood = getBloodType(p);
+  if(query.blood) return noAccent(blood).trim() === query.blood ? 1200 : 0;
+  if(query.digits){
+    const numbers = [phone, p.cmnd, p.so_bao_hiem].map(value => String(value || "").replace(/\D/g, "")).filter(Boolean);
+    if(numbers.includes(query.digits)) return 1100;
+    if(numbers.some(value => value.includes(query.digits))) return 800;
+  }
+  const names = [p.ten_that, p.ten_ho_so].map(value => noAccent(value).trim().replace(/\s+/g, " "));
+  const fields = [...names, p.cmnd, phone, blood, "nhom mau " + blood, p.phong_o, p.phan_cay,
+    p.khu_vuc, p.to, p.loai, p.dia_chi, p.so_bao_hiem, p.quan_he, p.noi_sinh, p.ghi_chu,
+    p.chi_tiet_noi_o, p.ghi_chu_ky_luat, p.hinh_thuc_ky_luat, p.trang_thai_ky_luat]
+    .map(value => noAccent(value).trim().replace(/\s+/g, " ")).filter(Boolean);
+  if(tree){
+    for(const n of tree.sections){
+      fields.push(n + "kv" + tree.zone, n.padStart(2, "0") + "kv" + tree.zone, "kv" + tree.zone + "-" + n);
+    }
+  }
+  if(names.includes(query.text)) return 1000;
+  if(fields.includes(query.text)) return 900;
+  if(names.some(value => value.startsWith(query.text))) return 850;
+  if(fields.some(value => value.startsWith(query.text))) return 750;
+  if(fields.some(value => value.includes(query.text))) return 650;
+  if(query.compact && fields.some(value => value.replace(/[^\p{L}\p{N}]/gu, "").includes(query.compact))) return 550;
+  if(query.tokens.length){
+    const scores = query.tokens.map(token => workerSearchScore(p, token));
+    return scores.every(score => score > 0) ? Math.min(500, ...scores) : 0;
+  }
+  if(/^[\p{L}]{2,}$/u.test(query.text) && names.some(name => name.split(/\s+/).map(word => word[0] || "").join("").startsWith(query.text))) return 400;
+  if(/^[\p{L}]{3,}$/u.test(query.text)){
+    const words = new Set(names.flatMap(value => value.split(/[^\p{L}]+/u)).filter(word => word.length >= 3));
+    if([...words].some(word => isNearSearchWord(query.text, word))) return 200;
+  }
+  return 0;
+}
+
+function rankSearchRecords(records, rawQuery){
+  const query = createSearchQuery(rawQuery);
+  return records.map((person, index) => ({ person, index, score: workerSearchScore(person, query) }))
+    .filter(row => row.score > 0)
+    .sort((a, b) => b.score - a.score || a.index - b.index)
+    .map(row => row.person);
+}
+
+function rankSearchRooms(groups, rawQuery){
+  const query = createSearchQuery(rawQuery);
+  const scores = new Map(Object.entries(groups).map(([room, people]) => [room,
+    query.text ? Math.max(0, ...people.map(p => workerSearchScore(p, query))) : 0]));
+  return Object.keys(groups).sort((a, b) => {
+    const score = scores.get(b) - scores.get(a);
+    if(score) return score;
+    if(a === NO_ROOM) return 1;
+    if(b === NO_ROOM) return -1;
+    return a.localeCompare(b, "vi", { numeric: true });
+  });
+}
+
+function filtered(){
+  return rankSearchRecords(DATA.filter(p => {
     if(p.deleted) return false;
     if(state.to && p.to !== state.to) return false;
     if(state.loai && p.loai !== state.loai) return false;
@@ -2311,18 +2433,8 @@ function filtered(){
       }
     }
 
-    if(q){
-      const phone = getPhone(p);
-      const cleanP = cleanPhone(phone);
-      const blood = getBloodType(p);
-      const hay = noAccent([p.ten_that, p.ten_ho_so, p.cmnd, phone, blood, "nhom mau " + blood, p.phong_o, p.phan_cay, p.khu_vuc, p.dia_chi, p.so_bao_hiem, p.quan_he, p.noi_sinh, p.ghi_chu].join(" "));
-      
-      const textMatch = hay.includes(q);
-      const phoneMatch = qDigits && cleanP && (cleanP.includes(qDigits) || phone.includes(qRaw));
-      if(!textMatch && !phoneMatch) return false;
-    }
     return true;
-  });
+  }), state.q);
 }
 
 function filteredRooms(){
@@ -2380,11 +2492,7 @@ function renderSugg(){
     el.innerHTML = "";
     return;
   }
-  const nq = noAccent(q);
-  const rows = DATA.filter(p => {
-    const hay = noAccent([p.ten_that, p.ten_ho_so, p.cmnd, getPhone(p), p.phong_o].join(" "));
-    return hay.includes(nq);
-  }).slice(0, 8);
+  const rows = filtered().slice(0, 8);
 
   if(!rows.length){
     el.classList.remove("show");
@@ -2514,11 +2622,7 @@ function renderPeople(){
 /* ---------- Render List Phòng Ở (Room Categorization View) ---------- */
 function renderRooms(){
   const groups = filteredRooms();
-  const keys = Object.keys(groups).sort((a,b) => {
-    if(a===NO_ROOM) return 1;
-    if(b===NO_ROOM) return -1;
-    return a.localeCompare(b,'vi',{numeric:true});
-  });
+  const keys = rankSearchRooms(groups, state.q);
 
   const totalPpl = Object.values(groups).reduce((acc, ppl) => acc + ppl.length, 0);
   document.getElementById("count").textContent = keys.length + t(" phòng (") + totalPpl + t(" người)");
@@ -4436,14 +4540,7 @@ function showDisciplineBook(initFilter, initSearch) {
     displayed = displayed.filter(p => !Boolean((p.ghi_chu_ky_luat || "").trim()));
   }
 
-  // Filter by search query
-  const q = noAccent(currentDiscSearch.trim());
-  if (q) {
-    displayed = displayed.filter(p => {
-      const hay = noAccent([p.ten_that, p.ten_ho_so, p.cmnd, p.phong_o, p.to, p.phan_cay, p.ghi_chu_ky_luat, p.hinh_thuc_ky_luat, p.trang_thai_ky_luat].join(" "));
-      return hay.includes(q);
-    });
-  }
+  displayed = rankSearchRecords(displayed, currentDiscSearch);
 
   let html = '';
   // Header
@@ -4703,6 +4800,7 @@ function showDisciplineBook(initFilter, initSearch) {
 function openAddDisciplineWorker() {
   const sheet = document.getElementById("sheet");
   const nonGiaThuoc = DATA.filter(p => !p.deleted && p.loai !== "Gia thuộc").sort((a,b) => (a.ten_that || "").localeCompare(b.ten_that || "", "vi"));
+  let html = '';
 
   html += '<div class="sheet-h" style="padding:14px 16px 12px;border-bottom:1px solid #e2e8f0;background:#ffffff;">';
   html += '  <div style="display:flex;align-items:center;gap:10px;">';
@@ -4754,10 +4852,12 @@ function openAddDisciplineWorker() {
   const sInp = sheet.querySelector("#inpSearchPickWorker");
   if (sInp) {
     sInp.addEventListener("input", e => {
-      const q = noAccent(e.target.value.trim());
+      const ranked = rankSearchRecords(nonGiaThuoc, e.target.value);
+      const positions = new Map(ranked.map((p, index) => [String(p.id), index]));
       sheet.querySelectorAll(".clickable-worker-row").forEach(row => {
-        const txt = noAccent(row.textContent);
-        row.style.display = txt.includes(q) ? "" : "none";
+        const index = positions.get(row.dataset.id);
+        row.style.display = index == null ? "none" : "";
+        row.style.order = index == null ? "" : String(index);
       });
     });
   }
@@ -4954,13 +5054,9 @@ function showMissingCmndManager(initFilter, initSearch, toFilter) {
     if (currentMissingFilter === "no_img" && getImg(p.id, "cmnd")) return false;
     if (currentMissingTo && p.to !== currentMissingTo) return false;
 
-    if (currentMissingSearch) {
-      const q = noAccent(currentMissingSearch.trim());
-      const hay = noAccent([p.ten_that, p.ten_ho_so, p.phong_o, p.to, p.phan_cay, p.quan_he, getPhone(p), p.ghi_chu].join(" "));
-      if (!hay.includes(q)) return false;
-    }
     return true;
   });
+  displayed = rankSearchRecords(displayed, currentMissingSearch);
 
   const sheet = document.getElementById("sheet");
   if (!sheet) return;

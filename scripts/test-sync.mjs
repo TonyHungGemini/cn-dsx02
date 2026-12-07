@@ -15,7 +15,8 @@ function sandbox() {
   const storage = new Map();
   const logs = [];
   const context = vm.createContext({
-    console, crypto,
+    console, crypto, state: { to: '' },
+    findDuplicatePerson: () => null,
     DATA: [], CFG: { url: 'mock', key: 'mock', user: 'TEST' }, ROLE: 'guest', API_OK: false,
     _lastCloudSig: null, _lastCloudRev: null,
     AUDIT_BASE_KEY: 'audit-base', AUDIT_OWN_KEY: 'audit-own',
@@ -43,7 +44,7 @@ function sandbox() {
     KHMER_TEST_RE: /[\u1780-\u17FF\u19E0-\u19FF\u200C\u200D]/
   });
   const names = ['requiredEditFields', 'readEditForm', 'getEditIssues', 'updateEditCompletion',
-    'normalizeRoom', 'normalizeTreeSection', 'formatDOB', 'ageFromDOB', 'blank', 'saveEdit', 'delRec', 'movePerson', 'queueChange', 'noAccent', 'cleanStr', 'isValidCmnd', 'cleanPhone', 'getPhone',
+    'normalizeRoom', 'normalizeTreeSection', 'formatDOB', 'ageFromDOB', 'khuForTo', 'blank', 'saveEdit', 'delRec', 'movePerson', 'queueChange', 'noAccent', 'cleanStr', 'isValidCmnd', 'cleanPhone', 'getPhone',
     'getSkillRating', 'getEthicsRating', 'isDisciplineResolved', 'isDisciplineCase', 'personCardSig',
     'findMatchingRecord', 'dedupeDataset', 'latestServerRows', 'findSyncRecord', 'normServerRec',
     'mergeServerData', 'safeSetStorage', 'enrichRecordForServer', 'acknowledgeChanges',
@@ -550,13 +551,22 @@ test('server resolution replaces old discipline state and explicit empty clears 
   assert.equal(c.isDisciplineCase(cleared[0]), false);
 });
 
-test('pending discipline correction survives rejected push and stale pull', async () => {
+test('accepted guest-restricted fields are reported without retrying the whole record', () => {
+  const { context: c, setQueue, queue } = sandbox();
+  setQueue([old]);
+  const result = c.acknowledgeChanges([old], { ok: true, accepted: [old.id],
+    rejected: [{ id: old.id, reason: 'guest_field_restricted', fields: ['nhom_mau'] }] });
+  assert.deepEqual(queue(), []);
+  assert.deepEqual(Array.from(result.blockedFields), ['nhom_mau']);
+});
+
+test('pending discipline correction survives retryable rejection and stale pull', async () => {
   const { context: c, setQueue, queue } = sandbox();
   const corrected = { ...resolved, ghi_chu_ky_luat: 'Đã khắc phục - kiểm thử' };
   c.DATA = [corrected];
   setQueue([corrected]);
   c.api = async action => action === 'push'
-    ? { ok: true, accepted: [old.id], rejected: [{ id: old.id, reason: 'guest_field_restricted' }] }
+    ? { ok: true, accepted: [old.id], rejected: [{ id: old.id, reason: 'validation_failed' }] }
     : { ok: true, rev: 1, rows: [discipline], images: {} };
   await c.syncNowCore(true, true);
   assert.equal(queue().length, 1);

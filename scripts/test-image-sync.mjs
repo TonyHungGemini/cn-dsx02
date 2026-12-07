@@ -43,7 +43,7 @@ function sandbox() {
     idbPut: (key, value) => idbWrites.push({ key, value }),
     logAudit: entry => audits.push(entry),
     getPhoneCache: () => ({}), getPhone: () => '',
-    enrichRecordForServer: rec => rec, acknowledgeChanges: () => [], updateSyncBadge: () => {},
+    enrichRecordForServer: rec => rec, acknowledgeChanges: () => ({ remaining: [], blockedFields: [] }), updateSyncBadge: () => {},
     applyRole: () => {}, logIncomingChanges: () => {}, mergeServerData: () => [],
     save: () => assert.fail('Image test must not save record data'),
     initFilterOptions: () => {}, render: () => {}, updateDisciplineBadge: () => {},
