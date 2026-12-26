@@ -279,6 +279,20 @@ const KM = {
   "Nhóm máu": "ក្រុមឈាម",
   "Không lưu được: ": "មិនអាចរក្សាទុកបាន: ",
   " (chỉ quản trị viên được sửa)": " (មានតែអ្នកគ្រប់គ្រងទេដែលកែបាន)",
+  "Ngoài dãy": "ក្រៅជួរ",
+  "Tất cả tổ (KV)": "គ្រប់ក្រុម (KV)",
+  "📊 Thống kê phòng": "📊 ស្ថិតិបន្ទប់",
+  "Tổ đa số của người ở": "ក្រុមភាគច្រើនរបស់អ្នកស្នាក់នៅ",
+  "Phòng thuộc Tổ đa số của người ở": "បន្ទប់តាមក្រុមភាគច្រើនរបស់អ្នកស្នាក់នៅ",
+  "Chưa rõ tổ": "មិនទាន់ដឹងក្រុម",
+  "Chưa phân loại tổ": "មិនទាន់បែងចែកក្រុម",
+  "Đang đào tạo": "កំពុងបណ្តុះបណ្តាល",
+  "Sẵn sàng về tổ": "រួចរាល់ឱ្យទៅក្រុម",
+  "Đã về tổ": "បានទៅក្រុមហើយ",
+  "Tạm ngưng": "ផ្អាកបណ្តោះអាសន្ន",
+  "Quản lý Công nhân mới Đào tạo": "គ្រប់គ្រងកម្មករថ្មីកំពុងបណ្តុះបណ្តាល",
+  "Thống kê phòng": "ស្ថិតិបន្ទប់",
+  "Tổng người dãy chính": "ចំនួនមនុស្សជួរបន្ទប់ចម្បង",
 };
 
 function t(vi){
@@ -300,6 +314,7 @@ const STATIC_I18N = [
   ["#tabRooms", "🏠 Phòng"],
   ["#bLog", "🔔 Nhật ký"],
   ["#bSettings", "⚙️ Cài đặt"],
+  ["#bRoomStats", "📊 Thống kê phòng"],
   ["#bnavPeople .bnav-label", "Công nhân"],
   ["#bnavRooms .bnav-label", "Phòng ở"],
   ["#bnavAdd .bnav-label", "Thêm mới"],
@@ -1093,6 +1108,7 @@ let state = {
   view: "people", // "people" | "rooms"
   // Room specific filters
   roomBlock: "",
+  roomTo: "",
   roomCap: "",
   roomChu: "",
   roomType: ""
@@ -1129,21 +1145,52 @@ function roomKey(p){
   return (p.phong_o||"").trim() || NO_ROOM;
 }
 
+function roomLetterNumber(r){
+  if(!r || r === NO_ROOM) return null;
+  const norm = normalizeRoom(r);
+  const m = norm.match(/^([A-P])(\d+)$/i);
+  return m ? { letter: m[1].toUpperCase(), num: parseInt(m[2], 10) } : null;
+}
+
 function getRoomBlock(r){
   if(!r || r === NO_ROOM) return "Chưa có phòng";
-  const trimR = r.trim();
-  const m = trimR.match(/^([A-Za-z]+)/);
-  if(m){
-    const prefix = m[1].toUpperCase();
-    if(prefix === "POPOK" || prefix === "POP") return "Dãy Popok";
-    if(prefix === "NH" || prefix === "NHA") return "Dãy Nhà";
-    if(prefix === "QU" || prefix === "QUAN") return "Dãy Quán";
-    if(prefix.length === 1) return "Dãy " + prefix;
-  }
-  const low = noAccent(trimR);
-  if(low.includes("quan")) return "Dãy Quán";
-  if(low.includes("nha")) return "Dãy Nhà";
-  return "Dãy Khác";
+  const m = normalizeRoom(r).match(/^([A-P])\d+$/i);
+  if(m) return "Dãy " + m[1].toUpperCase();
+  return "Ngoài dãy";
+}
+
+function getRoomTeam(r){
+  if(!r || r === NO_ROOM) return "";
+  const counts = {};
+  DATA.forEach(p => {
+    if(p.deleted || roomKey(p) !== r) return;
+    const to = String(p.to || "").trim();
+    if(TO_LIST.indexOf(to) >= 0) counts[to] = (counts[to] || 0) + 1;
+  });
+  const ranked = Object.keys(counts).sort((a, b) => counts[b] - counts[a] || TO_LIST.indexOf(a) - TO_LIST.indexOf(b));
+  if(ranked.length) return ranked[0];
+  const kvCounts = {};
+  DATA.forEach(p => {
+    if(p.deleted || roomKey(p) !== r) return;
+    const m = noAccent(String(p.khu_vuc || "").trim()).match(/^(?:kv|khu vuc)\s*0?(\d+)$/);
+    if(m){
+      const to = "Tổ " + m[1];
+      if(TO_LIST.indexOf(to) >= 0) kvCounts[to] = (kvCounts[to] || 0) + 1;
+    }
+  });
+  const kvRanked = Object.keys(kvCounts).sort((a, b) => kvCounts[b] - kvCounts[a]);
+  return kvRanked[0] || "";
+}
+
+function teamKvLabel(team){
+  const m = String(team || "").match(/(\d+)/);
+  return m ? "KV" + m[1] : "";
+}
+
+function teamFullLabel(team){
+  if(!team) return "Chưa rõ tổ";
+  const kv = teamKvLabel(team);
+  return kv ? team + " (" + kv + ")" : team;
 }
 
 function allRooms(){
@@ -1161,9 +1208,10 @@ function allRoomBlocks(){
     const r = roomKey(p);
     blocks.add(getRoomBlock(r));
   });
+  const rank = x => x === "Chưa có phòng" ? 3 : (x === "Ngoài dãy" ? 2 : 1);
   return Array.from(blocks).sort((a, b) => {
-    if(a === "Chưa có phòng") return 1;
-    if(b === "Chưa có phòng") return -1;
+    const ra = rank(a), rb = rank(b);
+    if(ra !== rb) return ra - rb;
     return a.localeCompare(b, "vi", {numeric:true});
   });
 }
@@ -2464,6 +2512,9 @@ function filteredRooms(){
     // Room Block filter
     if(state.roomBlock && blk !== state.roomBlock) continue;
 
+    // Room primary team filter (majority of occupants)
+    if(state.roomTo && getRoomTeam(r) !== state.roomTo) continue;
+
     // Room Capacity filter
     if(state.roomCap === "1" && ppl.length !== 1) continue;
     if(state.roomCap === "2-3" && (ppl.length < 2 || ppl.length > 3)) continue;
@@ -2685,11 +2736,19 @@ function renderRooms(){
     if(countGt > 0) compMeta.push(countGt + " " + t("Gia thuộc"));
     const toNames = Array.from(new Set(ppl.map(p => p.to).filter(Boolean))).join(", ");
     if(toNames) compMeta.push(toNames);
+    const primaryTeam = getRoomTeam(r);
+    const blkStyle = blk === "Ngoài dãy"
+      ? "background:#ffedd5;color:#c2410c;"
+      : (blk === "Chưa có phòng" ? "background:#f1f5f9;color:#475569;" : "background:#e0f2fe;color:#0369a1;");
+    const teamTag = (r !== NO_ROOM && primaryTeam)
+      ? '<span class="pill" style="font-size:11px;background:#dcfce7;color:#166534;font-weight:700;">👷 '+esc(tTo(primaryTeam))+(teamKvLabel(primaryTeam)?' · '+esc(teamKvLabel(primaryTeam)):'')+'</span>'
+      : '';
 
     html += '<div class="card" data-room="'+esc(r)+'">'+
       '<div class="nm">'+
       '<span>🏠 '+esc(r)+'</span>'+
-      '<span class="pill" style="font-size:11px;background:#e0f2fe;color:#0369a1;font-weight:700;">🏷️ '+esc(t(blk))+'</span>'+
+      '<span class="pill" style="font-size:11px;'+blkStyle+'font-weight:700;">🏷️ '+esc(t(blk))+'</span>'+
+      teamTag+
       capTag+
       leaderTag+
       '</div>'+
@@ -2752,7 +2811,7 @@ function openRoom(room){
   const sheet = document.getElementById("sheet");
   sheet.innerHTML =
     '<div class="sheet-h">'+
-    '<h2>🏠 Phòng '+esc(room)+' <span class="pill" style="font-size:12px;background:#e0f2fe;color:#0369a1">🏷️ '+esc(t(blk))+'</span></h2>'+
+    '<h2>🏠 Phòng '+esc(room)+' <span class="pill" style="font-size:12px;'+(blk === "Ngoài dãy" ? "background:#ffedd5;color:#c2410c" : "background:#e0f2fe;color:#0369a1")+'">🏷️ '+esc(t(blk))+'</span></h2>'+
     '<button class="x" id="bClose">×</button>'+
     '</div>'+
     '<div class="sheet-b">'+
@@ -5437,6 +5496,715 @@ function printMissingCmndReport() {
   printWindow.document.close();
 }
 
+/* ---------- Thống kê phòng theo Tổ (KV), Dãy A–P và Ngoài dãy ---------- */
+let currentRoomStatTab = "to";
+
+function compareMainRooms(a, b){
+  const pa = roomLetterNumber(a.name);
+  const pb = roomLetterNumber(b.name);
+  if(pa && pb){
+    const la = pa.letter.charCodeAt(0), lb = pb.letter.charCodeAt(0);
+    if(la !== lb) return la - lb;
+    return pa.num - pb.num;
+  }
+  if(pa) return -1;
+  if(pb) return 1;
+  return a.name.localeCompare(b.name, "vi", { numeric: true });
+}
+
+function getRoomsForStats(){
+  const active = DATA.filter(p => !p.deleted);
+  const roomMap = {};
+  active.forEach(p => {
+    const r = roomKey(p);
+    if(!roomMap[r]) roomMap[r] = [];
+    roomMap[r].push(p);
+  });
+  const main = [];
+  const outside = [];
+  Object.keys(roomMap).forEach(r => {
+    if(r === NO_ROOM) return;
+    const ppl = roomMap[r];
+    const item = { name: r, ppl: ppl, block: getRoomBlock(r), team: getRoomTeam(r), leader: ppl.find(x => x.chu_phong) || null };
+    if(item.block === "Ngoài dãy") outside.push(item);
+    else main.push(item);
+  });
+  main.sort(compareMainRooms);
+  outside.sort((a, b) => (a.team || "zzzz").localeCompare(b.team || "zzzz", "vi", { numeric: true }) || a.name.localeCompare(b.name, "vi", { numeric: true }));
+  return { active: active, roomMap: roomMap, main: main, outside: outside, noRoomPpl: roomMap[NO_ROOM] || [] };
+}
+
+function roomStatChips(items, outside){
+  return items.map(item =>
+    '<button type="button" class="room-stat-chip' + (outside ? ' outside' : '') + '" data-room-stat-open="' + esc(item.name) + '" title="Mở chi tiết phòng ' + esc(item.name) + '">🏠 ' + esc(item.name) + ' <span>' + item.ppl.length + '</span></button>'
+  ).join("");
+}
+
+function roomComposition(item){
+  const ld = item.ppl.filter(p => p.loai === "Lao động").length;
+  const gt = item.ppl.filter(p => p.loai === "Gia thuộc").length;
+  const parts = [];
+  if(ld) parts.push(ld + " LĐ");
+  if(gt) parts.push(gt + " GT");
+  return parts.join(" / ") || "—";
+}
+
+function showRoomStatsManager(initTab){
+  if(initTab) currentRoomStatTab = initTab;
+  const sheet = document.getElementById("sheet");
+  if(!sheet) return;
+  const data = getRoomsForStats();
+  const mainPpl = data.main.reduce((sum, item) => sum + item.ppl.length, 0);
+  const outsidePpl = data.outside.reduce((sum, item) => sum + item.ppl.length, 0);
+  const noRoomPpl = data.noRoomPpl.length;
+
+  let html = '';
+  html += '<div class="sheet-h" style="border-bottom:1px solid #bae6fd;background:linear-gradient(180deg,#f0f9ff 0%,#ffffff 100%);">';
+  html += '  <div style="display:flex;align-items:center;gap:8px;flex:1;min-width:0;">';
+  html += '    <span style="font-size:22px;">📊</span>';
+  html += '    <div>';
+  html += '      <h2 style="font-size:16px;color:#075985;margin:0;">Thống kê phòng theo Tổ &amp; Dãy</h2>';
+  html += '      <div style="font-size:11.5px;color:#0369a1;margin-top:1px;">Chuẩn A–P · Theo Tổ (KV) · Ngoài dãy theo dõi riêng</div>';
+  html += '    </div>';
+  html += '  </div>';
+  html += '  <button class="x" id="bCloseRoomStats">×</button>';
+  html += '</div>';
+
+  html += '<div class="sheet-b" style="padding:14px;">';
+  html += '<div class="room-stat-kpi-grid">';
+  html += '  <div class="room-stat-kpi"><b>' + data.main.length + '</b><span>🏠 Phòng trong dãy A–P</span></div>';
+  html += '  <div class="room-stat-kpi"><b>' + mainPpl + '</b><span>👥 Người trong dãy chính</span></div>';
+  html += '  <div class="room-stat-kpi outside"><b>' + data.outside.length + '</b><span>📍 Phòng ngoài dãy</span></div>';
+  html += '  <div class="room-stat-kpi outside"><b>' + outsidePpl + '</b><span>👥 Người ngoài dãy</span></div>';
+  html += '</div>';
+  if(noRoomPpl > 0){
+    html += '<div style="font-size:11.5px;color:#64748b;margin:-4px 0 10px;">🏠 Chưa có phòng: <b>' + noRoomPpl + '</b> người (không cộng vào dãy chính hoặc ngoài dãy)</div>';
+  } else {
+    html += '<div style="margin-bottom:10px;"></div>';
+  }
+
+  html += '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">';
+  html += '  <button type="button" class="btn" id="bExportRoomStatsExcel" style="background:#f0fdf4;color:#166534;border-color:#bbf7d0;font-weight:700;">⬇️ Xuất Excel thống kê phòng</button>';
+  html += '</div>';
+
+  const tabs = [
+    ["to", "👷 Theo Tổ (KV)"],
+    ["block", "🏢 Dãy A–P (" + data.main.length + ")"],
+    ["outside", "📍 Ngoài dãy (" + data.outside.length + ")"]
+  ];
+  html += '<div class="disc-tabs-bar" style="border-color:#bae6fd;">';
+  tabs.forEach(tab => {
+    const isAct = currentRoomStatTab === tab[0];
+    html += '<button type="button" class="disc-tab-btn' + (isAct ? ' on' : '') + '" data-room-stat-tab="' + tab[0] + '" style="' + (isAct ? 'color:#0369a1;font-weight:700;' : '') + '">' + tab[1] + '</button>';
+  });
+  html += '</div>';
+
+  if(currentRoomStatTab === "to"){
+    if(!data.main.length){
+      html += '<div style="text-align:center;padding:26px 14px;background:#f8fafc;border:1px dashed #cbd5e1;border-radius:10px;color:#64748b;font-size:13px;">Chưa có phòng nào trong dãy A–P.</div>';
+    } else {
+      const byTeam = {};
+      data.main.forEach(item => {
+        const key = item.team || "__none";
+        if(!byTeam[key]) byTeam[key] = [];
+        byTeam[key].push(item);
+      });
+      const teamOrder = Object.keys(byTeam).sort((a, b) => {
+        if(a === "__none") return 1;
+        if(b === "__none") return -1;
+        return TO_LIST.indexOf(a) - TO_LIST.indexOf(b);
+      });
+      teamOrder.forEach(teamKey => {
+        const rooms = byTeam[teamKey].slice().sort(compareMainRooms);
+        const teamPpl = rooms.reduce((sum, item) => sum + item.ppl.length, 0);
+        const byLetter = {};
+        rooms.forEach(item => {
+          const ln = roomLetterNumber(item.name);
+          const letter = ln ? ln.letter : "#";
+          if(!byLetter[letter]) byLetter[letter] = [];
+          byLetter[letter].push(item);
+        });
+        const letterKeys = Object.keys(byLetter).sort((a, b) => {
+          if(a === "#") return 1;
+          if(b === "#") return -1;
+          return a.localeCompare(b);
+        });
+        let rows = '';
+        letterKeys.forEach(letter => {
+          const letterRooms = byLetter[letter].slice().sort(compareMainRooms);
+          const letterPpl = letterRooms.reduce((sum, item) => sum + item.ppl.length, 0);
+          rows += '<tr>' +
+            '<td style="white-space:nowrap;"><b>' + (letter === "#" ? "Khác" : "Dãy " + letter) + '</b></td>' +
+            '<td><span class="stat-badge" style="background:#e0f2fe;color:#0369a1;">' + letterRooms.length + '</span></td>' +
+            '<td><b style="color:#0f766e;">' + letterPpl + '</b></td>' +
+            '<td>' + roomStatChips(letterRooms, false) + '</td>' +
+            '</tr>';
+        });
+        const teamLabel = teamKey === "__none" ? "" : teamKey;
+        html += '<div class="room-stat-group">';
+        html += '  <div class="room-stat-group-head">';
+        html += '    <div><b>👷 ' + esc(teamFullLabel(teamLabel)) + '</b><div style="font-size:11px;color:#64748b;margin-top:1px;">Phòng thuộc Tổ đa số của người ở</div></div>';
+        html += '    <div style="text-align:right;font-size:11.5px;color:#0f766e;font-weight:700;white-space:nowrap;">' + rooms.length + ' phòng<br>' + teamPpl + ' người</div>';
+        html += '  </div>';
+        html += '  <div style="overflow-x:auto;"><table class="stat-table"><thead><tr><th>Dãy</th><th>Phòng</th><th>Người</th><th>Danh sách phòng (bấm để mở)</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
+        html += '</div>';
+      });
+    }
+  } else if(currentRoomStatTab === "block"){
+    if(!data.main.length){
+      html += '<div style="text-align:center;padding:26px 14px;background:#f8fafc;border:1px dashed #cbd5e1;border-radius:10px;color:#64748b;font-size:13px;">Chưa có phòng nào trong dãy A–P.</div>';
+    } else {
+      const byBlock = {};
+      data.main.forEach(item => {
+        if(!byBlock[item.block]) byBlock[item.block] = [];
+        byBlock[item.block].push(item);
+      });
+      const blockOrder = Object.keys(byBlock).sort((a, b) => compareMainRooms(byBlock[a][0], byBlock[b][0]));
+      blockOrder.forEach(blockName => {
+        const rooms = byBlock[blockName].slice().sort(compareMainRooms);
+        const peopleCount = rooms.reduce((sum, item) => sum + item.ppl.length, 0);
+        html += '<div class="room-stat-group">';
+        html += '  <div class="room-stat-group-head">';
+        html += '    <div><b>🏢 ' + esc(blockName) + '</b></div>';
+        html += '    <div style="text-align:right;font-size:11.5px;color:#0f766e;font-weight:700;white-space:nowrap;">' + rooms.length + ' phòng · ' + peopleCount + ' người</div>';
+        html += '  </div>';
+        html += '  <div style="padding:9px 12px;">' + roomStatChips(rooms, false) + '</div>';
+        html += '</div>';
+      });
+    }
+  } else {
+    html += '<div style="background:#fff7ed;border:1px solid #fed7aa;border-radius:10px;padding:10px 12px;margin-bottom:12px;font-size:12px;color:#9a3412;line-height:1.5;">';
+    html += '  📍 <b>Ngoài dãy</b> gồm các phòng không theo mã A–P chuẩn (ví dụ Quán, Popok, A1Quán…). Các phòng này được theo dõi riêng và <b>không cộng vào số phòng/người của dãy chính A–P</b>.';
+    html += '</div>';
+    if(!data.outside.length){
+      html += '<div style="text-align:center;padding:26px 14px;background:#f8fafc;border:1px dashed #cbd5e1;border-radius:10px;color:#64748b;font-size:13px;">Chưa có phòng ngoài dãy.</div>';
+    } else {
+      let rows = '';
+      data.outside.forEach(item => {
+        rows += '<tr class="clickable-row" data-room-stat-open="' + esc(item.name) + '" title="Mở chi tiết phòng ' + esc(item.name) + '">' +
+          '<td><b>🏠 ' + esc(item.name) + '</b></td>' +
+          '<td>' + (item.team ? esc(tTo(item.team)) + (teamKvLabel(item.team) ? ' · ' + esc(teamKvLabel(item.team)) : '') : '<span style="color:#94a3b8;">Chưa rõ tổ</span>') + '</td>' +
+          '<td><b style="color:#c2410c;">' + item.ppl.length + '</b></td>' +
+          '<td>' + (item.leader ? ('👑 ' + esc(item.leader.ten_that || "")) : '<span style="color:#94a3b8;">—</span>') + '</td>' +
+          '<td style="font-size:11.5px;color:#475569;">' + esc(roomComposition(item)) + '</td>' +
+          '</tr>';
+      });
+      html += '<div class="room-stat-group">';
+      html += '  <div class="room-stat-group-head" style="background:linear-gradient(135deg,#fff7ed,#ffedd5);border-bottom-color:#fed7aa;">';
+      html += '    <div><b style="color:#9a3412;">📍 Tổng hợp ngoài dãy</b></div>';
+      html += '    <div style="text-align:right;font-size:11.5px;color:#c2410c;font-weight:700;white-space:nowrap;">' + data.outside.length + ' phòng · ' + outsidePpl + ' người</div>';
+      html += '  </div>';
+      html += '  <div style="overflow-x:auto;"><table class="stat-table"><thead><tr><th>Phòng</th><th>Tổ (KV)</th><th>Người</th><th>Chủ phòng</th><th>Thành phần</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
+      html += '</div>';
+    }
+  }
+
+  html += '</div>';
+  html += '<div class="sheet-f">';
+  html += '  <button class="btn primary" id="bCloseRoomStatsBottom" style="width:100%;justify-content:center;background:#0369a1;border-color:#075985;">Đóng</button>';
+  html += '</div>';
+
+  sheet.innerHTML = html;
+  document.getElementById("overlay").classList.add("show");
+
+  const closeFn = () => { document.getElementById("overlay").classList.remove("show"); };
+  const bCloseTop = document.getElementById("bCloseRoomStats");
+  if(bCloseTop) bCloseTop.onclick = closeFn;
+  const bCloseBottom = document.getElementById("bCloseRoomStatsBottom");
+  if(bCloseBottom) bCloseBottom.onclick = closeFn;
+
+  sheet.querySelectorAll("[data-room-stat-tab]").forEach(btn => {
+    btn.onclick = () => showRoomStatsManager(btn.dataset.roomStatTab);
+  });
+
+  sheet.querySelectorAll("[data-room-stat-open]").forEach(el => {
+    el.addEventListener("click", e => {
+      e.stopPropagation();
+      const room = el.dataset.roomStatOpen;
+      if(room && room !== NO_ROOM) openRoom(room);
+    });
+  });
+
+  const bExport = document.getElementById("bExportRoomStatsExcel");
+  if(bExport) bExport.onclick = exportRoomStatsXlsx;
+}
+
+function exportRoomStatsXlsx(){
+  const data = getRoomsForStats();
+  if(!data.main.length && !data.outside.length && !data.noRoomPpl.length){
+    toast("Chưa có dữ liệu phòng để xuất Excel.");
+    return;
+  }
+  const head = ["NHÓM", "DÃY", "TỔ PHỤ TRÁCH", "KHU VỰC", "TÊN PHÒNG", "SỐ NGƯỜI", "LAO ĐỘNG", "GIA THUỘC", "CHỦ PHÒNG"];
+  const aoa = [head];
+  data.main.forEach(item => {
+    const ld = item.ppl.filter(p => p.loai === "Lao động").length;
+    const gt = item.ppl.filter(p => p.loai === "Gia thuộc").length;
+    aoa.push(["Trong dãy A–P", item.block, item.team || "Chưa rõ tổ", teamKvLabel(item.team), item.name, item.ppl.length, ld, gt, item.leader ? (item.leader.ten_that || "") : ""]);
+  });
+  data.outside.forEach(item => {
+    const ld = item.ppl.filter(p => p.loai === "Lao động").length;
+    const gt = item.ppl.filter(p => p.loai === "Gia thuộc").length;
+    aoa.push(["Ngoài dãy", "Ngoài dãy", item.team || "Chưa rõ tổ", teamKvLabel(item.team), item.name, item.ppl.length, ld, gt, item.leader ? (item.leader.ten_that || "") : ""]);
+  });
+  if(data.noRoomPpl.length){
+    aoa.push(["Chưa có phòng", "", "", "", NO_ROOM, data.noRoomPpl.length, "", "", ""]);
+  }
+  const ws = XLSX.utils.aoa_to_sheet(aoa);
+  ws["!cols"] = [{ wch: 16 }, { wch: 12 }, { wch: 14 }, { wch: 10 }, { wch: 18 }, { wch: 10 }, { wch: 10 }, { wch: 12 }, { wch: 22 }];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, "ThongKePhong");
+  const d = new Date();
+  const dateStr = d.getFullYear() + ("0" + (d.getMonth() + 1)).slice(-2) + ("0" + d.getDate()).slice(-2);
+  XLSX.writeFile(wb, "ThongKePhong_DSX02_" + dateStr + ".xlsx");
+  toast("Đã xuất Excel thống kê phòng ✓");
+}
+
+/* ---------- Quản lý Công nhân mới Đào tạo (Training Manager) ---------- */
+const TRAINING_KEY = "cn_training_v1";
+const TRAINING_STATUSES = ["Đang đào tạo", "Sẵn sàng về tổ", "Đã về tổ", "Tạm ngưng"];
+const TRAINING_STAGES = ["Nhập môn & Nội quy", "Học tay nghề", "Thực hành thực tế", "Đánh giá cuối khóa", "Sẵn sàng về tổ"];
+const TRAINING_TYPES = ["Công nhân mới", "Học việc", "Chuyển từ tổ khác", "Dự phòng", "Khác"];
+let currentTrainingFilter = "all";
+let currentTrainingSearch = "";
+let currentTrainingTo = "";
+
+function loadTrainingList(){
+  try {
+    const raw = localStorage.getItem(TRAINING_KEY);
+    const arr = raw ? JSON.parse(raw) : [];
+    return Array.isArray(arr) ? arr : [];
+  } catch(e){
+    console.warn("Lỗi đọc danh sách đào tạo:", e);
+    return [];
+  }
+}
+
+function saveTrainingList(list){
+  try {
+    localStorage.setItem(TRAINING_KEY, JSON.stringify(list));
+    return true;
+  } catch(e){
+    console.warn("Lỗi lưu danh sách đào tạo:", e);
+    toast("Không lưu được danh sách đào tạo trên thiết bị.");
+    return false;
+  }
+}
+
+function getTrainingActiveCount(){
+  return loadTrainingList().filter(x => x.trang_thai !== "Đã về tổ").length;
+}
+
+function trainingStatusKey(status){
+  if(status === "Sẵn sàng về tổ") return "san_sang";
+  if(status === "Đã về tổ") return "da_ve";
+  if(status === "Tạm ngưng") return "tam_ngung";
+  return "dang_hoc";
+}
+
+function trainingStatusStyle(status){
+  const key = trainingStatusKey(status);
+  if(key === "san_sang") return "background:#dcfce7;color:#166534;border:1px solid #86efac;";
+  if(key === "da_ve") return "background:#ccfbf1;color:#0f766e;border:1px solid #99f6e4;";
+  if(key === "tam_ngung") return "background:#fef3c7;color:#92400e;border:1px solid #fde68a;";
+  return "background:#e0f2fe;color:#0369a1;border:1px solid #bae6fd;";
+}
+
+function trainingDateDisplay(v){
+  const m = String(v || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return m ? (m[3] + "/" + m[2] + "/" + m[1]) : String(v || "");
+}
+
+function getFilteredTrainingList(list){
+  const q = noAccent(String(currentTrainingSearch || "").trim());
+  let filtered = list.filter(x => {
+    if(currentTrainingFilter !== "all" && trainingStatusKey(x.trang_thai) !== currentTrainingFilter) return false;
+    if(currentTrainingTo === "__none__"){
+      if(x.to_muc_tieu) return false;
+    } else if(currentTrainingTo && x.to_muc_tieu !== currentTrainingTo){
+      return false;
+    }
+    if(q){
+      const hay = noAccent([x.ten, x.sdt, x.to_muc_tieu, x.loai, x.giai_doan, x.phu_trach, x.ghi_chu].join(" "));
+      if(hay.indexOf(q) < 0) return false;
+    }
+    return true;
+  });
+  return filtered.slice().sort((a, b) => {
+    const doneA = a.trang_thai === "Đã về tổ" ? 1 : 0;
+    const doneB = b.trang_thai === "Đã về tổ" ? 1 : 0;
+    if(doneA !== doneB) return doneA - doneB;
+    return String(b.ngay_cap_nhat || "").localeCompare(String(a.ngay_cap_nhat || ""));
+  });
+}
+
+function buildTrainingListHtml(displayed, totalCount){
+  let h = '';
+  if(!displayed.length){
+    if(totalCount === 0){
+      h += '<div style="text-align:center;padding:34px 16px;background:#eff6ff;border:1.5px dashed #93c5fd;border-radius:12px;margin-top:8px;">';
+      h += '  <div style="font-size:40px;margin-bottom:8px;">🎓</div>';
+      h += '  <div style="font-size:15px;font-weight:800;color:#1e3a8a;margin-bottom:4px;">Chưa có công nhân mới đào tạo</div>';
+      h += '  <div style="font-size:12.5px;color:#1d4ed8;max-width:420px;margin:0 auto 12px;">Thêm công nhân mới để theo dõi tiến độ học, quá trình đào tạo và chuẩn bị phân về các tổ.</div>';
+      h += '  <button type="button" class="btn primary" id="bAddFirstTrainee" style="background:#1d4ed8;border-color:#1e40af;font-weight:700;">➕ Thêm công nhân đầu tiên</button>';
+      h += '</div>';
+    } else {
+      h += '<div style="text-align:center;padding:26px 16px;background:#f8fafc;border:1px dashed #cbd5e1;border-radius:10px;color:#64748b;font-size:13px;">Không tìm thấy công nhân đào tạo khớp bộ lọc hiện tại.</div>';
+    }
+  } else {
+    h += '<div style="display:flex;flex-direction:column;gap:9px;margin-top:6px;">';
+    displayed.forEach(x => {
+      const pct = Math.max(0, Math.min(100, parseInt(x.tien_do, 10) || 0));
+      const barColor = pct >= 100 ? "#059669" : (pct >= 60 ? "#0284c7" : (pct >= 30 ? "#d97706" : "#64748b"));
+      const cleanSdt = cleanPhone(x.sdt);
+      const status = x.trang_thai || "Đang đào tạo";
+      h += '<div style="background:#ffffff;border:1px solid #bfdbfe;border-radius:12px;padding:11px 12px;box-shadow:0 1px 3px rgba(0,0,0,0.03);">';
+      h += '  <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">';
+      h += '    <div style="min-width:0;">';
+      h += '      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">';
+      h += '        <span style="font-size:15px;font-weight:800;color:#0f172a;">' + esc(x.ten || "(Chưa có tên)") + '</span>';
+      if(x.loai) h += ' <span class="tag" style="font-size:10.5px;">' + esc(x.loai) + '</span>';
+      if(x.gioi_tinh) h += ' <span class="tag" style="font-size:10.5px;">' + (x.gioi_tinh === "F" ? "♀ Nữ" : (x.gioi_tinh === "M" ? "♂ Nam" : esc(x.gioi_tinh))) + '</span>';
+      h += '      </div>';
+      h += '      <div style="font-size:12px;color:#64748b;margin-top:3px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;">';
+      if(x.to_muc_tieu) h += '        <span style="font-weight:700;color:#166534;">🎯 ' + esc(tTo(x.to_muc_tieu)) + ' · ' + esc(teamKvLabel(x.to_muc_tieu)) + '</span>';
+      else h += '        <span style="font-weight:700;color:#92400e;">🎯 Chưa phân loại tổ</span>';
+      if(x.ngay_bat_dau) h += '        <span>• 📅 Bắt đầu ' + esc(trainingDateDisplay(x.ngay_bat_dau)) + '</span>';
+      if(cleanSdt) h += '        <span>• <a href="tel:' + esc(cleanSdt) + '" style="color:#0f766e;font-weight:700;text-decoration:none;">📞 ' + esc(formatPhone(cleanSdt)) + '</a></span>';
+      h += '      </div>';
+      h += '    </div>';
+      h += '    <span style="font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:99px;white-space:nowrap;' + trainingStatusStyle(status) + '">' + esc(status) + '</span>';
+      h += '  </div>';
+
+      h += '  <div style="margin-top:9px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:9px;padding:8px 10px;">';
+      h += '    <div style="display:flex;justify-content:space-between;gap:8px;font-size:11.5px;font-weight:700;color:#334155;margin-bottom:5px;">';
+      h += '      <span>📚 ' + esc(x.giai_doan || "Chưa xác định giai đoạn") + '</span>';
+      h += '      <span style="color:' + barColor + ';">' + pct + '%</span>';
+      h += '    </div>';
+      h += '    <div class="stat-bar-track"><div style="height:100%;border-radius:99px;width:' + pct + '%;background:' + barColor + ';"></div></div>';
+      h += '  </div>';
+
+      if(x.phu_trach || x.ghi_chu){
+        h += '  <div style="font-size:12px;color:#475569;margin-top:8px;line-height:1.45;">';
+        if(x.phu_trach) h += '    <div>👤 Phụ trách: <b>' + esc(x.phu_trach) + '</b></div>';
+        if(x.ghi_chu) h += '    <div style="white-space:pre-wrap;margin-top:2px;">📝 ' + esc(x.ghi_chu) + '</div>';
+        h += '  </div>';
+      }
+
+      h += '  <div style="display:flex;gap:6px;margin-top:9px;flex-wrap:wrap;align-items:center;">';
+      h += '    <button type="button" class="btn mini-b btn-edit-trainee" data-id="' + esc(x.id) + '" style="background:#eff6ff;color:#1d4ed8;border-color:#bfdbfe;font-weight:700;">✏️ Sửa / Cập nhật tiến độ</button>';
+      h += '    <button type="button" class="btn mini-b btn-del-trainee" data-id="' + esc(x.id) + '" style="margin-left:auto;background:#fef2f2;color:#b91c1c;border-color:#fecaca;">🗑 Xóa</button>';
+      h += '  </div>';
+      h += '</div>';
+    });
+    h += '</div>';
+  }
+
+  return h;
+}
+
+function showTrainingManager(initFilter, initSearch, initTo){
+  if(initFilter != null) currentTrainingFilter = initFilter;
+  if(initSearch != null) currentTrainingSearch = initSearch;
+  if(initTo != null) currentTrainingTo = initTo;
+  const sheet = document.getElementById("sheet");
+  if(!sheet) return;
+
+  const list = loadTrainingList();
+  const totalCount = list.length;
+  const counts = { all: totalCount, dang_hoc: 0, san_sang: 0, da_ve: 0, tam_ngung: 0 };
+  list.forEach(x => { counts[trainingStatusKey(x.trang_thai)]++; });
+
+  let displayed = getFilteredTrainingList(list);
+
+  let html = '';
+  html += '<div class="sheet-h" style="border-bottom:1px solid #bfdbfe;background:linear-gradient(180deg,#eff6ff 0%,#ffffff 100%);">';
+  html += '  <div style="display:flex;align-items:center;gap:8px;flex:1;min-width:0;">';
+  html += '    <span style="font-size:22px;">🎓</span>';
+  html += '    <div>';
+  html += '      <h2 style="font-size:16px;color:#1d4ed8;margin:0;">Quản lý Công nhân mới Đào tạo</h2>';
+  html += '      <div style="font-size:11.5px;color:#2563eb;margin-top:1px;">Chuẩn bị đưa về các tổ · ' + counts.dang_hoc + ' đang đào tạo · ' + counts.san_sang + ' sẵn sàng về tổ</div>';
+  html += '    </div>';
+  html += '  </div>';
+  html += '  <button class="x" id="bCloseTraining">×</button>';
+  html += '</div>';
+
+  html += '<div class="sheet-b" style="padding:14px;">';
+  html += '<div class="missing-kpi-grid" style="gap:8px;">';
+  html += '  <div class="missing-kpi-card" style="cursor:pointer;border-color:#bfdbfe;" onclick="showTrainingManager(\'all\');"><b style="color:#1d4ed8;">' + totalCount + '</b><span style="color:#2563eb;">Tổng công nhân</span></div>';
+  html += '  <div class="missing-kpi-card" style="cursor:pointer;border-color:#bae6fd;" onclick="showTrainingManager(\'dang_hoc\');"><b style="color:#0369a1;">' + counts.dang_hoc + '</b><span style="color:#0369a1;">⏳ Đang đào tạo</span></div>';
+  html += '  <div class="missing-kpi-card" style="cursor:pointer;background:#f0fdf4;border-color:#bbf7d0;" onclick="showTrainingManager(\'san_sang\');"><b style="color:#166534;">' + counts.san_sang + '</b><span style="color:#166534;">✅ Sẵn sàng về tổ</span></div>';
+  html += '  <div class="missing-kpi-card" style="cursor:pointer;background:#f0fdfa;border-color:#99f6e4;" onclick="showTrainingManager(\'da_ve\');"><b style="color:#0f766e;">' + counts.da_ve + '</b><span style="color:#0f766e;">🏠 Đã về tổ</span></div>';
+  html += '</div>';
+
+  html += '<div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap;">';
+  html += '  <button type="button" class="btn primary" id="bAddTrainee" style="background:#1d4ed8;border-color:#1e40af;font-weight:700;">➕ Thêm công nhân mới</button>';
+  html += '  <button type="button" class="btn" id="bExportTrainingExcel" style="background:#f0fdf4;color:#166534;border-color:#bbf7d0;font-weight:700;">⬇️ Xuất Excel đào tạo</button>';
+  html += '</div>';
+
+  html += '<div style="display:flex;gap:8px;margin-bottom:10px;align-items:center;flex-wrap:wrap;">';
+  html += '  <input type="search" id="trainingSearchInput" value="' + esc(currentTrainingSearch) + '" placeholder="Tìm tên, SĐT, tổ dự kiến, giai đoạn, người phụ trách…" style="flex:1;min-width:180px;border:1px solid #bfdbfe;border-radius:8px;padding:8px 12px;font-size:13px;outline:none;">';
+  html += '  <select id="trainingToSelect" style="border:1px solid #bfdbfe;border-radius:8px;padding:8px 10px;font-size:13px;outline:none;background:#fff;">';
+  html += '    <option value="">Tất cả tổ dự kiến</option>';
+  TO_LIST.forEach(to => {
+    const cnt = list.filter(x => x.to_muc_tieu === to).length;
+    html += '    <option value="' + esc(to) + '"' + (currentTrainingTo === to ? ' selected' : '') + '>' + esc(tTo(to)) + ' (' + teamKvLabel(to) + ') · ' + cnt + '</option>';
+  });
+  const noneCnt = list.filter(x => !x.to_muc_tieu).length;
+  html += '    <option value="__none__"' + (currentTrainingTo === "__none__" ? ' selected' : '') + '>Chưa phân loại tổ (' + noneCnt + ')</option>';
+  html += '  </select>';
+  html += '</div>';
+
+  const tabs = [
+    ["all", "Tất cả (" + counts.all + ")"],
+    ["dang_hoc", "⏳ Đang đào tạo (" + counts.dang_hoc + ")"],
+    ["san_sang", "✅ Sẵn sàng (" + counts.san_sang + ")"],
+    ["da_ve", "🏠 Đã về tổ (" + counts.da_ve + ")"],
+    ["tam_ngung", "⏸ Tạm ngưng (" + counts.tam_ngung + ")"]
+  ];
+  html += '<div class="disc-tabs-bar" style="border-color:#bfdbfe;">';
+  tabs.forEach(tab => {
+    const isAct = currentTrainingFilter === tab[0];
+    html += '<button type="button" class="disc-tab-btn' + (isAct ? ' on' : '') + '" data-training-filter="' + tab[0] + '" style="' + (isAct ? 'color:#1d4ed8;font-weight:700;' : '') + '">' + tab[1] + '</button>';
+  });
+  html += '</div>';
+
+  html += '<div id="trainingListContainer">' + buildTrainingListHtml(displayed, totalCount) + '</div>';
+  html += '</div>';
+  html += '<div class="sheet-f">';
+  html += '  <button class="btn primary" id="bCloseTrainingBottom" style="width:100%;justify-content:center;background:#1d4ed8;border-color:#1e40af;">Đóng</button>';
+  html += '</div>';
+
+  sheet.innerHTML = html;
+  document.getElementById("overlay").classList.add("show");
+
+  const closeFn = () => { document.getElementById("overlay").classList.remove("show"); };
+  const bCloseTop = document.getElementById("bCloseTraining");
+  if(bCloseTop) bCloseTop.onclick = closeFn;
+  const bCloseBottom = document.getElementById("bCloseTrainingBottom");
+  if(bCloseBottom) bCloseBottom.onclick = closeFn;
+
+  const addFn = () => showTrainingEditor(null);
+  const bAdd = document.getElementById("bAddTrainee");
+  if(bAdd) bAdd.onclick = addFn;
+
+  const sInp = sheet.querySelector("#trainingSearchInput");
+  if(sInp){
+    sInp.addEventListener("input", e => {
+      currentTrainingSearch = e.target.value;
+      const box = document.getElementById("trainingListContainer");
+      if(box) box.innerHTML = buildTrainingListHtml(getFilteredTrainingList(loadTrainingList()), totalCount);
+    });
+  }
+
+  const toSel = sheet.querySelector("#trainingToSelect");
+  if(toSel){
+    toSel.addEventListener("change", e => {
+      currentTrainingTo = e.target.value;
+      showTrainingManager(currentTrainingFilter, currentTrainingSearch, currentTrainingTo);
+    });
+  }
+
+  sheet.querySelectorAll("[data-training-filter]").forEach(btn => {
+    btn.onclick = () => {
+      currentTrainingFilter = btn.dataset.trainingFilter;
+      showTrainingManager(currentTrainingFilter, currentTrainingSearch, currentTrainingTo);
+    };
+  });
+
+  const bExport = document.getElementById("bExportTrainingExcel");
+  if(bExport) bExport.onclick = exportTrainingXlsx;
+
+  const listBox = document.getElementById("trainingListContainer");
+  if(listBox){
+    listBox.addEventListener("click", e => {
+      const addFirst = e.target.closest("#bAddFirstTrainee");
+      if(addFirst){ addFn(); return; }
+      const editBtn = e.target.closest(".btn-edit-trainee");
+      if(editBtn){ showTrainingEditor(editBtn.dataset.id); return; }
+      const delBtn = e.target.closest(".btn-del-trainee");
+      if(delBtn){
+        const id = delBtn.dataset.id;
+        const cur = loadTrainingList().find(x => String(x.id) === String(id));
+        if(!cur) return;
+        if(!window.confirm("Xóa hồ sơ đào tạo của " + (cur.ten || "công nhân này") + "?")) return;
+        const next = loadTrainingList().filter(x => String(x.id) !== String(id));
+        if(!saveTrainingList(next)) return;
+        toast("Đã xóa hồ sơ đào tạo ✓");
+        showTrainingManager(currentTrainingFilter, currentTrainingSearch, currentTrainingTo);
+      }
+    });
+  }
+}
+
+function showTrainingEditor(id){
+  const sheet = document.getElementById("sheet");
+  if(!sheet) return;
+  const list = loadTrainingList();
+  const editing = id != null ? list.find(x => String(x.id) === String(id)) : null;
+  const cur = editing || {
+    ten: "", gioi_tinh: "", sdt: "", ngay_bat_dau: "", to_muc_tieu: "",
+    loai: TRAINING_TYPES[0], giai_doan: TRAINING_STAGES[0], tien_do: 0,
+    trang_thai: TRAINING_STATUSES[0], phu_trach: "", ghi_chu: ""
+  };
+
+  let html = '';
+  html += '<div class="sheet-h" style="border-bottom:1px solid #bfdbfe;background:linear-gradient(180deg,#eff6ff 0%,#ffffff 100%);">';
+  html += '  <h2>' + (editing ? "✏️ Sửa hồ sơ đào tạo" : "🎓 Thêm công nhân mới đào tạo") + '</h2>';
+  html += '  <button class="x" id="bCloseTrainingEditor">×</button>';
+  html += '</div>';
+  html += '<div class="sheet-b" style="padding:14px 16px;">';
+
+  html += '<div class="fld"><label>Họ và tên công nhân*</label><input type="text" id="trTen" value="' + esc(cur.ten) + '" placeholder="Nhập họ tên công nhân mới…"></div>';
+  html += '<div class="row2">';
+  html += '  <div class="fld"><label>Giới tính</label><select id="trGioiTinh">';
+  html += '    <option value=""' + (!cur.gioi_tinh ? ' selected' : '') + '>Chưa rõ</option>';
+  html += '    <option value="M"' + (cur.gioi_tinh === "M" ? ' selected' : '') + '>♂ Nam</option>';
+  html += '    <option value="F"' + (cur.gioi_tinh === "F" ? ' selected' : '') + '>♀ Nữ</option>';
+  html += '  </select></div>';
+  html += '  <div class="fld"><label>Số điện thoại</label><input type="tel" id="trSdt" value="' + esc(cur.sdt) + '" placeholder="Số liên hệ…"></div>';
+  html += '</div>';
+
+  html += '<div class="row2">';
+  html += '  <div class="fld"><label>Ngày bắt đầu đào tạo</label><input type="date" id="trNgayBatDau" value="' + esc(cur.ngay_bat_dau) + '"></div>';
+  html += '  <div class="fld"><label>Tổ dự kiến về</label><select id="trTo">';
+  html += '    <option value=""' + (!cur.to_muc_tieu ? ' selected' : '') + '>Chưa phân loại tổ</option>';
+  TO_LIST.forEach(to => {
+    html += '    <option value="' + esc(to) + '"' + (cur.to_muc_tieu === to ? ' selected' : '') + '>' + esc(tTo(to)) + ' (' + teamKvLabel(to) + ')</option>';
+  });
+  html += '  </select></div>';
+  html += '</div>';
+
+  html += '<div class="row2">';
+  html += '  <div class="fld"><label>Phân loại đào tạo</label><select id="trLoai">';
+  TRAINING_TYPES.forEach(item => {
+    html += '    <option value="' + esc(item) + '"' + (cur.loai === item ? ' selected' : '') + '>' + esc(item) + '</option>';
+  });
+  html += '  </select></div>';
+  html += '  <div class="fld"><label>Giai đoạn / Quá trình đào tạo</label><select id="trGiaiDoan">';
+  TRAINING_STAGES.forEach(item => {
+    html += '    <option value="' + esc(item) + '"' + (cur.giai_doan === item ? ' selected' : '') + '>' + esc(item) + '</option>';
+  });
+  html += '  </select></div>';
+  html += '</div>';
+
+  html += '<div class="row2">';
+  html += '  <div class="fld"><label>Tiến độ học (%)</label>';
+  html += '    <div style="display:flex;align-items:center;gap:8px;">';
+  html += '      <input type="range" id="trTienDoRange" min="0" max="100" step="5" value="' + (parseInt(cur.tien_do, 10) || 0) + '" style="flex:1;min-width:0;">';
+  html += '      <input type="number" id="trTienDo" min="0" max="100" value="' + (parseInt(cur.tien_do, 10) || 0) + '" style="width:68px;text-align:center;font-weight:700;">';
+  html += '    </div>';
+  html += '  </div>';
+  html += '  <div class="fld"><label>Trạng thái</label><select id="trTrangThai">';
+  TRAINING_STATUSES.forEach(item => {
+    html += '    <option value="' + esc(item) + '"' + (cur.trang_thai === item ? ' selected' : '') + '>' + esc(item) + '</option>';
+  });
+  html += '  </select></div>';
+  html += '</div>';
+
+  html += '<div class="fld"><label>Người phụ trách / Hướng dẫn</label><input type="text" id="trPhuTrach" value="' + esc(cur.phu_trach) + '" placeholder="Tổ trưởng / công nhân hướng dẫn…"></div>';
+  html += '<div class="fld"><label>Ghi chú tiến độ &amp; đánh giá quá trình</label><textarea id="trGhiChu" rows="3" placeholder="Nhận xét tay nghề, thái độ học tập, kế hoạch phân tổ…">' + esc(cur.ghi_chu) + '</textarea></div>';
+
+  html += '<div style="margin-top:14px;display:flex;justify-content:flex-end;gap:8px;">';
+  html += '  <button type="button" class="btn" id="bCancelTrainee">Hủy</button>';
+  html += '  <button type="button" class="btn primary" id="bSaveTrainee" style="background:#1d4ed8;border-color:#1e40af;font-weight:700;">💾 ' + (editing ? "Lưu cập nhật" : "Lưu công nhân mới") + '</button>';
+  html += '</div>';
+  html += '</div>';
+
+  sheet.innerHTML = html;
+  document.getElementById("overlay").classList.add("show");
+
+  const closeFn = () => document.getElementById("overlay").classList.remove("show");
+  document.getElementById("bCloseTrainingEditor").onclick = closeFn;
+  document.getElementById("bCancelTrainee").onclick = () => showTrainingManager();
+
+  const rangeEl = document.getElementById("trTienDoRange");
+  const numEl = document.getElementById("trTienDo");
+  if(rangeEl && numEl){
+    rangeEl.addEventListener("input", () => { numEl.value = rangeEl.value; });
+    numEl.addEventListener("input", () => {
+      let v = parseInt(numEl.value, 10);
+      if(isNaN(v)) v = 0;
+      v = Math.max(0, Math.min(100, v));
+      if(String(v) !== numEl.value) numEl.value = v;
+      rangeEl.value = v;
+    });
+  }
+
+  document.getElementById("bSaveTrainee").onclick = () => {
+    const tenEl = document.getElementById("trTen");
+    const ten = tenEl.value.trim();
+    if(!ten){
+      toast("Vui lòng nhập họ tên công nhân mới.");
+      tenEl.focus();
+      return;
+    }
+    let pct = parseInt(document.getElementById("trTienDo").value, 10);
+    if(isNaN(pct)) pct = 0;
+    pct = Math.max(0, Math.min(100, pct));
+    const trangThai = document.getElementById("trTrangThai").value;
+    const now = new Date().toISOString();
+    const rec = {
+      id: editing ? editing.id : ("tr_" + Date.now() + "_" + Math.random().toString(36).slice(2, 7)),
+      ten: ten,
+      gioi_tinh: document.getElementById("trGioiTinh").value,
+      sdt: document.getElementById("trSdt").value.trim(),
+      ngay_bat_dau: document.getElementById("trNgayBatDau").value,
+      to_muc_tieu: document.getElementById("trTo").value,
+      loai: document.getElementById("trLoai").value,
+      giai_doan: document.getElementById("trGiaiDoan").value,
+      tien_do: pct,
+      trang_thai: trangThai,
+      phu_trach: document.getElementById("trPhuTrach").value.trim(),
+      ghi_chu: document.getElementById("trGhiChu").value.trim(),
+      ngay_cap_nhat: now,
+      created_at: editing ? (editing.created_at || now) : now
+    };
+    const latest = loadTrainingList();
+    const idx = editing ? latest.findIndex(x => String(x.id) === String(editing.id)) : -1;
+    if(idx >= 0) latest[idx] = rec;
+    else latest.push(rec);
+    if(!saveTrainingList(latest)) return;
+    toast(editing ? "Đã cập nhật hồ sơ đào tạo ✓" : "Đã thêm công nhân đào tạo ✓");
+    showTrainingManager();
+  };
+}
+
+function exportTrainingXlsx(){
+  const list = loadTrainingList();
+  if(!list.length){
+    toast("Chưa có dữ liệu đào tạo để xuất Excel.");
+    return;
+  }
+  const head = ["STT", "Họ và tên", "Giới tính", "Số điện thoại", "Ngày bắt đầu", "Tổ dự kiến", "Phân loại", "Giai đoạn đào tạo", "Tiến độ (%)", "Trạng thái", "Người phụ trách", "Ghi chú", "Cập nhật gần nhất"];
+  const aoa = [head];
+  list.forEach((x, i) => {
+    aoa.push([
+      i + 1,
+      x.ten || "",
+      x.gioi_tinh === "F" ? "Nữ" : (x.gioi_tinh === "M" ? "Nam" : ""),
+      x.sdt || "",
+      trainingDateDisplay(x.ngay_bat_dau),
+      x.to_muc_tieu ? x.to_muc_tieu + " " + teamKvLabel(x.to_muc_tieu) : "Chưa phân loại tổ",
+      x.loai || "",
+      x.giai_doan || "",
+      parseInt(x.tien_do, 10) || 0,
+      x.trang_thai || "",
+      x.phu_trach || "",
+      x.ghi_chu || "",
+      x.ngay_cap_nhat ? trainingDateDisplay(String(x.ngay_cap_nhat).slice(0, 10)) : ""
+    ]);
+  });
+  const ws = XLSX.utils.aoa_to_sheet(aoa);
+  ws["!cols"] = [{ wch: 6 }, { wch: 24 }, { wch: 10 }, { wch: 16 }, { wch: 13 }, { wch: 16 }, { wch: 18 }, { wch: 24 }, { wch: 11 }, { wch: 18 }, { wch: 22 }, { wch: 32 }, { wch: 14 }];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, "DaoTaoMoi");
+  const d = new Date();
+  const dateStr = d.getFullYear() + ("0" + (d.getMonth() + 1)).slice(-2) + ("0" + d.getDate()).slice(-2);
+  XLSX.writeFile(wb, "CongNhan_DaoTao_DSX02_" + dateStr + ".xlsx");
+  toast("Đã xuất " + list.length + " hồ sơ đào tạo ra Excel ✓");
+}
+
 /* ---------- Modal Thống Kê & Phân Tích Toàn Diện (Analytics Modal) ---------- */
 let currentStatTab = "person"; // "person" | "room"
 
@@ -5584,12 +6352,17 @@ function showStats(initTab){
   let totalRoomsNoChu = 0;
   const capDist = { "1": 0, "2-3": 0, "4-5": 0, "6+": 0 };
   const allInUseRooms = Object.keys(roomMap).filter(r => r !== NO_ROOM);
+  const mainInUseRooms = allInUseRooms.filter(r => getRoomBlock(r) !== "Ngoài dãy");
+  const outsideInUseRooms = allInUseRooms.filter(r => getRoomBlock(r) === "Ngoài dãy");
+  const mainPpl = mainInUseRooms.reduce((sum, r) => sum + roomMap[r].length, 0);
+  const outsidePpl = outsideInUseRooms.reduce((sum, r) => sum + roomMap[r].length, 0);
 
   allInUseRooms.forEach(r => {
     const ppl = roomMap[r];
     const blk = getRoomBlock(r);
+    const isMain = blk !== "Ngoài dãy";
     if(!blockStats[blk]){
-      blockStats[blk] = { name: blk, rooms: 0, totalPpl: 0, ld: 0, gt: 0, other: 0, hasChu: 0, noChu: 0 };
+      blockStats[blk] = { name: blk, rooms: 0, totalPpl: 0, ld: 0, gt: 0, other: 0, hasChu: 0, noChu: 0, outside: !isMain };
     }
     const b = blockStats[blk];
     b.rooms++;
@@ -5603,20 +6376,22 @@ function showStats(initTab){
     const hasLeader = ppl.some(p => p.chu_phong);
     if(hasLeader){
       b.hasChu++;
-      totalRoomsWithChu++;
+      if(isMain) totalRoomsWithChu++;
     } else {
       b.noChu++;
-      totalRoomsNoChu++;
+      if(isMain) totalRoomsNoChu++;
     }
 
-    if(ppl.length === 1) capDist["1"]++;
-    else if(ppl.length <= 3) capDist["2-3"]++;
-    else if(ppl.length <= 5) capDist["4-5"]++;
-    else capDist["6+"]++;
+    if(isMain){
+      if(ppl.length === 1) capDist["1"]++;
+      else if(ppl.length <= 3) capDist["2-3"]++;
+      else if(ppl.length <= 5) capDist["4-5"]++;
+      else capDist["6+"]++;
+    }
   });
 
-  const avgDensity = allInUseRooms.length > 0 ? ((DATA.length - noRoomCount) / allInUseRooms.length).toFixed(1) : "0.0";
-  const leaderCoverage = allInUseRooms.length > 0 ? Math.round((totalRoomsWithChu / allInUseRooms.length) * 100) : 0;
+  const avgDensity = mainInUseRooms.length > 0 ? (mainPpl / mainInUseRooms.length).toFixed(1) : "0.0";
+  const leaderCoverage = mainInUseRooms.length > 0 ? Math.round((totalRoomsWithChu / mainInUseRooms.length) * 100) : 0;
 
   // TAB 1 HTML: Nhân sự
   let toTable = "";
@@ -5822,8 +6597,9 @@ function showStats(initTab){
   const sortedBlocks = Object.values(blockStats).sort((a,b) => a.name.localeCompare(b.name, "vi", {numeric:true}));
   sortedBlocks.forEach(b => {
     const dens = b.rooms > 0 ? (b.totalPpl / b.rooms).toFixed(1) : "0.0";
-    blockTable += '<tr class="clickable-row" data-filter-block="'+esc(b.name)+'" title="Bấm để xem các phòng dãy '+esc(b.name)+'">'+
-      '<td><b>'+esc(b.name)+'</b></td>'+
+    const isOutside = b.name === "Ngoài dãy";
+    blockTable += '<tr class="clickable-row" data-filter-block="'+esc(b.name)+'" title="Bấm để xem các phòng '+(isOutside ? 'ngoài dãy' : 'dãy '+esc(b.name))+'"'+(isOutside ? ' style="background:#fff7ed;"' : '')+'>'+
+      '<td><b'+(isOutside ? ' style="color:#c2410c;"' : '')+'>'+esc(b.name)+(isOutside ? ' <span style="font-size:10.5px;font-weight:600;color:#9a3412;">(theo dõi riêng)</span>' : '')+'</b></td>'+
       '<td><span class="stat-badge" style="background:#f1f5f9;color:#334155;">'+b.rooms+'</span></td>'+
       '<td><b style="color:#0f766e;">'+b.totalPpl+'</b></td>'+
       '<td><span style="font-size:11.5px;color:#475569;">'+b.ld+' LĐ / '+b.gt+' GT</span></td>'+
@@ -5836,14 +6612,20 @@ function showStats(initTab){
     '<div class="stat-hero-card" style="background:linear-gradient(135deg, #0369a1 0%, #0f766e 100%);">'+
       '<div class="stat-hero-title"><span>🏠</span> HỆ THỐNG PHÒNG Ở VÀ CƯ TRÚ ĐSX 02</div>'+
       '<div class="stat-hero-val">'+
-        '<span class="stat-num" data-val="'+allInUseRooms.length+'" data-type="int">0</span>'+
-        '<span style="font-size:18px;font-weight:600;opacity:0.9;">phòng đang ở</span>'+
+        '<span class="stat-num" data-val="'+mainInUseRooms.length+'" data-type="int">0</span>'+
+        '<span style="font-size:18px;font-weight:600;opacity:0.9;">phòng trong dãy A–P</span>'+
       '</div>'+
       '<div class="stat-hero-chips">'+
+        '<span class="stat-hero-chip">👷 Tổng người dãy chính: '+mainPpl+'</span>'+
         '<span class="stat-hero-chip">👥 Mật độ TB: '+avgDensity+' người/phòng</span>'+
         '<span class="stat-hero-chip">👑 Đã có chủ: '+totalRoomsWithChu+' phòng ('+leaderCoverage+'%)</span>'+
         '<span class="stat-hero-chip">'+(totalRoomsNoChu > 0 ? ('⚠️ Chưa có chủ: ' + totalRoomsNoChu) : '✅ 100% có chủ phòng')+'</span>'+
+        '<span class="stat-hero-chip" style="background:rgba(254,243,199,0.22);">📍 Ngoài dãy: '+outsideInUseRooms.length+' phòng · '+outsidePpl+' người (theo dõi riêng)</span>'+
       '</div>'+
+    '</div>'+
+
+    '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">'+
+      '<button type="button" class="btn" id="bOpenRoomStats" style="background:#fff7ed;color:#c2410c;border-color:#fed7aa;font-weight:700;">📊 Thống kê phòng theo Tổ (KV) &amp; danh sách A–P</button>'+
     '</div>'+
 
     '<div class="statgrid">'+
@@ -5917,8 +6699,8 @@ function showStats(initTab){
 
     '<div class="stat-section">'+
       '<div class="stat-section-title">'+
-        '<span>🏢 Chi tiết theo từng Dãy phòng</span>'+
-        '<span class="stat-section-subtitle">Bấm dòng để mở dãy phòng</span>'+
+        '<span>🏢 Chi tiết theo từng Dãy phòng A–P</span>'+
+        '<span class="stat-section-subtitle">Bấm dòng để mở dãy phòng · Ngoài dãy theo dõi riêng</span>'+
       '</div>'+
       '<div style="overflow-x:auto;">'+
         '<table class="stat-table">'+
@@ -5953,6 +6735,8 @@ function showStats(initTab){
 
   document.getElementById("sTabPerson").onclick = () => showStats("person");
   document.getElementById("sTabRoom").onclick = () => showStats("room");
+  const bOpenRoomStats = document.getElementById("bOpenRoomStats");
+  if(bOpenRoomStats) bOpenRoomStats.onclick = () => showRoomStatsManager();
 
   // Clickable rows in stats to apply filters
   sheet.querySelectorAll(".clickable-row").forEach(row => {
@@ -6019,6 +6803,14 @@ function initFilterOptions(){
     const blocks = allRoomBlocks();
     const curB = state.roomBlock || "";
     fRoomBlock.innerHTML = '<option value="">' + t("Tất cả Dãy phòng") + '</option>' + blocks.map(b => '<option value="'+b+'"'+(b===curB?' selected':'')+'>'+t(b)+'</option>').join("");
+  }
+
+  const fRoomTo = document.getElementById("fRoomTo");
+  if(fRoomTo){
+    const curT = state.roomTo || "";
+    fRoomTo.innerHTML = '<option value="">' + t("Tất cả tổ (KV)") + '</option>' + TO_LIST.map(to =>
+      '<option value="'+to+'"'+(to===curT?' selected':'')+'>'+esc(tTo(to)) + ' (' + teamKvLabel(to) + ')</option>'
+    ).join("");
   }
 }
 
@@ -8516,6 +9308,12 @@ if(fRoomChuEl) fRoomChuEl.addEventListener("change", e => { state.roomChu = e.ta
 const fRoomTypeEl = document.getElementById("fRoomType");
 if(fRoomTypeEl) fRoomTypeEl.addEventListener("change", e => { state.roomType = e.target.value; render(); });
 
+const fRoomToEl = document.getElementById("fRoomTo");
+if(fRoomToEl) fRoomToEl.addEventListener("change", e => { state.roomTo = e.target.value; render(); });
+
+const bRoomStatsBtn = document.getElementById("bRoomStats");
+if(bRoomStatsBtn) bRoomStatsBtn.onclick = () => showRoomStatsManager();
+
 // List click (Cards)
 const listEl = document.getElementById("list");
 if(listEl){
@@ -8821,6 +9619,7 @@ function openMoreMenu(){
   if(!s) return;
   const q = JSON.parse(localStorage.getItem("cn_queue_v1") || "[]");
   const discCount = getDisciplineCount();
+  const trainingCount = getTrainingActiveCount();
   s.innerHTML = 
     '<div class="sheet-h">' +
       '<span style="font-size:20px;">⚡</span>' +
@@ -8888,6 +9687,16 @@ function openMoreMenu(){
               '<span id="moreMenuMissingCmndBadge" style="background:#ea580c;color:#fff;border-radius:999px;padding:1px 6px;font-size:11px;font-weight:800;">' + getMissingCmndCount() + '</span>' +
             '</div>' +
             '<div class="more-menu-desc">Theo dõi công nhân đang yêu cầu bổ sung CMND, đôn đốc nộp ảnh, in danh sách & xuất Excel</div>' +
+          '</div>' +
+        '</div>' +
+        '<div class="more-menu-card" onclick="document.getElementById(\'overlay\').classList.remove(\'show\'); showTrainingManager();" style="border-color:#bfdbfe;background:linear-gradient(135deg, #eff6ff 0%, #ffffff 100%);">' +
+          '<div class="more-menu-icon" style="background:#dbeafe;color:#1d4ed8;">🎓</div>' +
+          '<div class="more-menu-text">' +
+            '<div class="more-menu-title" style="display:flex;align-items:center;gap:6px;">' +
+              '<span>Quản lý Công nhân mới Đào tạo</span>' +
+              '<span style="background:#1d4ed8;color:#fff;border-radius:999px;padding:1px 6px;font-size:11px;font-weight:800;">' + trainingCount + '</span>' +
+            '</div>' +
+            '<div class="more-menu-desc">Theo dõi tiến độ học, phân loại quá trình và chuẩn bị đưa công nhân mới về các tổ</div>' +
           '</div>' +
         '</div>' +
         '<div class="more-menu-card" onclick="document.getElementById(\'overlay\').classList.remove(\'show\'); showDisciplineBook();">' +
